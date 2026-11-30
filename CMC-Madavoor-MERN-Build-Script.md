@@ -104,7 +104,7 @@ Use indexes for profile search/status, chronological histories, report dates, bi
 ## 16. API contract
 All routes below relative to /api/v1. Return JSON `{data, meta}` and errors `{error:{code,message,fieldErrors}}`; status 400/401/403/404/409/422/500 as appropriate. Lists support pagination, sorting and explicit allowed filters. Enforce authorization for every endpoint and field.
 ```text
-POST /auth/login, /auth/refresh, /auth/logout
+POST /auth/login, /auth/refresh, /auth/logout, /auth/change-password
 GET /auth/me
 GET /overview
 GET,POST /profiles

@@ -33,9 +33,10 @@ const auth = async (rawReq: Request, _res: Response, next: NextFunction) => { co
   try {
   const token = req.headers.authorization?.replace(/^Bearer /, '');
   if (!token) fail(401, 'Sign in required');
-  let claims: { sub: string; role: string };
-  try { claims = jwt.verify(token, secret()) as { sub: string; role: string }; } catch { fail(401, 'Invalid or expired token'); }
+  let claims: { sub: string; role: string; v?: number };
+  try { claims = jwt.verify(token, secret()) as { sub: string; role: string; v?: number }; } catch { fail(401, 'Invalid or expired token'); }
   const user = await User.findById(claims.sub).lean(); if (!user?.active) fail(401, 'Account unavailable');
+  if ((claims.v ?? 0) !== (user.authVersion ?? 0)) fail(401, 'Session expired; sign in again');
   req.user = { id: claims.sub, role: user.role || 'Viewer' }; next();
   } catch (error) { next(error); }
 };
@@ -78,7 +79,7 @@ app.post('/api/v1/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }
   const refresh = randomBytes(48).toString('hex');
   user.refreshHash = createHash('sha256').update(refresh).digest('hex'); await user.save();
   res.cookie('refresh', `${user.id}.${refresh}`, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/api/v1/auth', maxAge: 7 * 86400000 });
-  ok(res, { token: jwt.sign({ role: user.role }, secret(), { subject: user.id, expiresIn: '15m' }), user: { id: user.id, email: user.email, role: user.role } });
+  ok(res, { token: jwt.sign({ role: user.role, v: user.authVersion ?? 0 }, secret(), { subject: user.id, expiresIn: '15m' }), user: { id: user.id, email: user.email, role: user.role } });
 }));
 app.post('/api/v1/auth/refresh', wrap(async (req, res) => {
   const [id, token] = String(req.cookies.refresh || '').split('.');
@@ -88,11 +89,32 @@ app.post('/api/v1/auth/refresh', wrap(async (req, res) => {
   if (!user?.active || !user.refreshHash || user.refreshHash !== hash) fail(401, 'Session expired');
   const fresh = randomBytes(48).toString('hex'); user.refreshHash = createHash('sha256').update(fresh).digest('hex'); await user.save();
   res.cookie('refresh', `${id}.${fresh}`, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/api/v1/auth', maxAge: 7 * 86400000 });
-  ok(res, { token: jwt.sign({ role: user.role }, secret(), { subject: id, expiresIn: '15m' }), user: { id, email: user.email, role: user.role } });
+  ok(res, { token: jwt.sign({ role: user.role, v: user.authVersion ?? 0 }, secret(), { subject: id, expiresIn: '15m' }), user: { id, email: user.email, role: user.role } });
 }));
 app.post('/api/v1/auth/logout', wrap(async (req, res) => { const [id] = String(req.cookies.refresh || '').split('.'); if (mongoose.isValidObjectId(id)) await User.updateOne({ _id: id }, { $unset: { refreshHash: 1 } }); res.clearCookie('refresh', { path: '/api/v1/auth' }); ok(res, true); }));
 app.use('/api/v1', auth);
 app.get('/api/v1/auth/me', wrap(async (req, res) => ok(res, req.user)));
+app.post('/api/v1/auth/change-password', rateLimit({ windowMs: 15 * 60 * 1000, limit: 5 }), wrap(async (req, res) => {
+  const { currentPassword, newPassword } = z.object({
+    currentPassword: z.string().min(1),
+    newPassword: z.string().min(12).max(128)
+  }).parse(req.body);
+  if (currentPassword === newPassword) fail(422, 'Choose a different password');
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const user = await User.findById(req.user!.id).session(session);
+      if (!user?.passwordHash || !await bcrypt.compare(currentPassword, user.passwordHash)) fail(401, 'Current password is incorrect');
+      user.passwordHash = await bcrypt.hash(newPassword, 12);
+      user.authVersion = (user.authVersion ?? 0) + 1;
+      user.refreshHash = undefined;
+      await user.save({ session });
+      await Audit.create([{ actorId: user._id, entity: 'User', entityId: user._id, action: 'change-password' }], { session });
+    });
+  } finally { await session.endSession(); }
+  res.clearCookie('refresh', { path: '/api/v1/auth' });
+  ok(res, { message: 'Password changed. Sign in again.' });
+}));
 
 const profileInput = z.object({ name: z.string().trim().min(1).max(150), mobile: z.string().max(30).optional(), houseName: z.string().max(150).optional(), place: z.string().max(150).optional(), localBodyType: z.string().max(50).optional(), localBodyName: z.string().max(150).optional(), landmark: z.string().max(150).optional(), pin: z.string().max(20).optional(), district: z.string().max(100).optional(), state: z.string().max(100).optional(), referral: z.string().max(1000).optional(), work: z.object({ country: z.string().optional(), state: z.string().optional(), district: z.string().optional(), localBodyType: z.string().optional(), localBodyName: z.string().optional(), department: z.string().optional(), pins: z.array(z.string()).optional(), areas: z.array(z.string()).optional() }).optional(), salary: z.object({ general: z.number().int().min(0).max(10000).optional(), nercha: z.number().int().min(0).max(10000).optional(), yatheem: z.number().int().min(0).max(10000).optional(), box: z.number().int().min(0).max(10000).optional(), allowancePaise: z.number().int().min(0).optional() }).optional() });
 function checkSalary(req: AuthRequest, value: z.infer<typeof profileInput>) { if (value.salary && !canSalary(req)) fail(403, 'Salary access denied'); if (value.salary && value.work?.department !== 'Field Executive') fail(422, 'Salary requires Field Executive department'); }

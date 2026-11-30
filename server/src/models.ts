@@ -52,6 +52,7 @@ export const User = mongoose.model(
       role: { type: String, enum: ["Admin", "Accountant", "Viewer"] },
       active: { type: Boolean, default: true },
       refreshHash: String,
+      authVersion: { type: Number, default: 0 },
     },
     opts,
   ),

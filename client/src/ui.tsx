@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Route, Routes, Navigate, useNavigate } from 'react-router-dom';
 import { api, setToken, today, rupees, paise, type Row } from './api';
 
-const nav = ['Overview','Profile','Book','Box','Bill','Payments','Voucher','Reports','Search','Special Note'];
+const nav = ['Overview','Profile','Book','Box','Bill','Payments','Voucher','Reports','Search','Special Note','Change Password'];
 const path = (label: string) => '/' + label.toLowerCase().replaceAll(' ', '-');
 function useData<T = Row[]>(url: string, key = url) { return useQuery<T>({ queryKey: [key], queryFn: () => api<T>(url) }); }
 function Button({ children, onClick, secondary = false, disabled = false }: { children: ReactNode; onClick?: () => void; secondary?: boolean; disabled?: boolean }) { return <button type={onClick ? 'button' : 'submit'} onClick={onClick} disabled={disabled} className={secondary ? 'ghost' : 'btn'}>{children}</button>; }
