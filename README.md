@@ -25,9 +25,9 @@ If the build cannot find `package-lock.json`, check that the entire repository (
 
 ## Vercel client deployment
 
-Create a **separate Vercel project** from the same Git repository with **Root Directory** `client`. `client/vercel.mjs` configures the Vite build, `dist` output, React Router fallback, and a same-origin `/api/*` rewrite to Render. In the Vercel project's **Environment Variables**, set `RENDER_API_ORIGIN` to your Render API's public HTTPS origin only, e.g. `https://your-api.onrender.com` (no `/api`, trailing path, or slash needed). Deploy the Render API first, then set this variable and deploy the Vercel project. Set Render's `CLIENT_ORIGIN` to the Vercel production URL (e.g. `https://your-client.vercel.app`), with no trailing slash. Keep Atlas credentials, `JWT_SECRET`, and the admin password on the backend only; they are not frontend variables.
+Create a **separate Vercel project** from the same Git repository with **Root Directory** `client`. `client/vercel.json` configures the Vite build, `dist` output, React Router fallback, and a same-origin `/api/*` rewrite to the verified Render API at `https://payment-management-5rrs.onrender.com`. You do not need a frontend API environment variable. If the Render URL changes, update the rewrite destination in this file and redeploy the client. Set Render's `CLIENT_ORIGIN` to the Vercel production URL (e.g. `https://your-client.vercel.app`), with no trailing slash. Keep Atlas credentials, `JWT_SECRET`, and the admin password on the backend only; they are not frontend variables.
 
-Check `https://your-api.onrender.com/api/v1/health`, then `https://your-client.vercel.app/api/v1/health`; both should return `{"data":{"status":"ready"}}`. The browser calls Vercel's `/api` path, which is rewritten to Render, so its refresh cookie remains on the client origin. The local Vite proxy is only for `npm run dev` and does not provide production routing.
+Check `https://payment-management-5rrs.onrender.com/api/v1/health`, then `https://your-client.vercel.app/api/v1/health`; both should return `{"data":{"status":"ready"}}`. The browser calls Vercel's `/api` path, which is rewritten to Render, so its refresh cookie remains on the client origin. The local Vite proxy is only for `npm run dev` and does not provide production routing.
 
 ## API examples
 
