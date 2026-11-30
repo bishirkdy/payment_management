@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: cmc-madavoor-api
+    runtime: node
+    buildCommand: npm ci --include=dev && npm run build -w server
+    startCommand: node server/dist/server.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22
+      - key: MONGODB_URI
+        sync: false
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

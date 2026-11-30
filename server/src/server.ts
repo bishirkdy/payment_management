@@ -17,16 +17,16 @@ try {
   });
 } catch (error) {
   throw new Error(
-    "Cannot connect to MongoDB. Start the local replica set and run npm run db:init; see README.md.",
+    "Cannot connect to MongoDB. Check MONGODB_URI, replica-set availability and database network access; see README.md.",
     { cause: error },
   );
 }
 await mongoose.syncIndexes();
 const port = Number(process.env.PORT || 4000);
 if (!Number.isInteger(port) || port < 1 || port > 65535)
-  throw new Error("PORT must be a valid port number in the root .env");
-const server = app.listen(port, "127.0.0.1", () =>
-  console.log(`API on http://127.0.0.1:${port}`),
+  throw new Error("PORT must be a valid port number");
+const server = app.listen(port, "0.0.0.0", () =>
+  console.log(`API listening on port ${port}`),
 );
 server.on("error", (error) => {
   console.error(
