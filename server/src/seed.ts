@@ -1,0 +1,45 @@
+import { config } from "dotenv";
+import { resolve } from "node:path";
+import mongoose from "mongoose";
+import bcrypt from "bcryptjs";
+import { Department, User } from "./models.js";
+config({ path: resolve(process.cwd(), "../.env") });
+async function seed() {
+const email = process.env.INITIAL_ADMIN_EMAIL;
+const password = process.env.INITIAL_ADMIN_PASSWORD;
+if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is missing from the root .env');
+if (!email) throw new Error('INITIAL_ADMIN_EMAIL is missing from the root .env');
+if (!password || password.length < 12) throw new Error('INITIAL_ADMIN_PASSWORD in the root .env must be at least 12 characters long. Update it before running npm run seed.');
+try {
+  try { await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 }); }
+  catch (error) { throw new Error('Cannot connect to local MongoDB. Start mongod with --replSet rs0 on port 27017, then run npm run db:init. See README.md.', { cause: error }); }
+  await User.updateOne(
+    { email: email.toLowerCase() },
+    {
+      $setOnInsert: {
+        email: email.toLowerCase(),
+        passwordHash: await bcrypt.hash(password, 12),
+        role: "Admin",
+        active: true,
+      },
+    },
+    { upsert: true },
+  );
+  await Department.updateOne(
+    { normalizedName: "field executive" },
+    {
+      $setOnInsert: {
+        name: "Field Executive",
+        normalizedName: "field executive",
+      },
+    },
+    { upsert: true },
+  );
+  console.log(
+    "Initial admin and Field Executive department ready. Existing admin password was not modified.",
+  );
+} finally {
+  await mongoose.disconnect();
+}
+}
+seed().catch(error => { console.error(`Seed failed: ${(error as Error).message}`); process.exitCode = 1; });
