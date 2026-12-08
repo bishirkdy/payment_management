@@ -1,1 +1,34 @@
-https://payment-management-5rrs.onrender.com/
+added 213 packages, and audited 215 packages in 2s
+
+44 packages are looking for funding
+  run `npm fund` for details
+
+3 vulnerabilities (1 moderate, 2 critical)
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+
+> build
+> tsc
+
+src/app.ts(11,20): error TS2307: Cannot find module 'multer' or its corresponding type declarations.
+src/app.ts(547,46): error TS2694: Namespace 'global.Express' has no exported member 'Multer'.
+src/app.ts(557,44): error TS2339: Property 'file' does not exist on type 'AuthRequest'.
+src/app.ts(558,43): error TS2339: Property 'file' does not exist on type 'AuthRequest'.
+src/app.ts(559,20): error TS2339: Property 'file' does not exist on type 'AuthRequest'.
+src/app.ts(559,53): error TS2339: Property 'file' does not exist on type 'AuthRequest'.
+src/app.ts(573,12): error TS2339: Property 'file' does not exist on type 'AuthRequest'.
+src/app.ts(576,42): error TS2339: Property 'file' does not exist on type 'AuthRequest'.
+src/app.ts(796,62): error TS18046: 'error' is of type 'unknown'.
+src/app.ts(796,149): error TS18046: 'error' is of type 'unknown'.
+npm error Lifecycle script `build` failed with error:
+npm error code 2
+npm error path /opt/render/project/src/server
+npm error workspace @cmc/server
+npm error location /opt/render/project/src/server
+npm error command failed
+npm error command sh -c tsc
+==> Build failed 😞
+==> Common ways to troubleshoot your deploy: https://render.com/docs/troubleshooting-deploys
