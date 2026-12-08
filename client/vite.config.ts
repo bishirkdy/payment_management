@@ -5,12 +5,13 @@ import react from '@vitejs/plugin-react';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, resolve(process.cwd(), '..'), '');
   const port = Number(env.PORT || 4000);
+  const devPort = Number(process.env.VITE_DEV_PORT || env.VITE_DEV_PORT || 5173);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a valid port number in the root .env');
   return {
     plugins: [react()],
     server: {
       host: 'localhost',
-      port: 5173,
+      port: devPort,
       strictPort: true,
       proxy: {
         '/api': {

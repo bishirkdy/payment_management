@@ -11,6 +11,10 @@ const local = join(root, '.local');
 const binary = join(local, 'mongodb-win32-x86_64-windows-7.0.28', 'bin', 'mongod.exe');
 const children = [];
 let stopping = false;
+const mongoUri = process.env.MONGODB_URI || '';
+const localMongo = /(^mongodb:\/\/)(127\.0\.0\.1|localhost)([:/]|$)/i.test(mongoUri);
+const apiPort = Number(process.env.PORT || 4000);
+const clientPort = Number(process.env.VITE_DEV_PORT || 5173);
 
 function command(name, args, options = {}) {
   const windows = process.platform === 'win32';
@@ -54,7 +58,7 @@ process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
 try {
-  if (!await reachable(27017)) {
+  if (localMongo && !await reachable(27017)) {
     mkdirSync(join(local, 'data'), { recursive: true });
     const mongod = existsSync(binary) ? binary : 'mongod';
     const db = spawn(mongod, ['--dbpath', join(local, 'data'), '--replSet', 'rs0', '--bind_ip', '127.0.0.1', '--port', '27017', '--logpath', join(local, 'mongod.log'), '--logappend'], { cwd: root, stdio: 'ignore' });
@@ -62,15 +66,15 @@ try {
     db.on('error', () => console.error('MongoDB executable missing. Install MongoDB Community Server or place the Windows ZIP in .local; see README.md.'));
     await waitForMongo();
   }
-  await runSetup('db:init');
+  if (localMongo) await runSetup('db:init');
   await runSetup('seed');
-  const [apiRunning, clientV4, clientV6] = await Promise.all([reachable(Number(process.env.PORT || 4000)), reachable(5173), reachable(5173, '::1')]);
+  const [apiRunning, clientV4, clientV6] = await Promise.all([reachable(apiPort), reachable(clientPort), reachable(clientPort, '::1')]);
   const clientRunning = clientV4 || clientV6;
   if (apiRunning && clientRunning) {
-    console.log('API and client are already running. Open http://localhost:5173.');
+    console.log(`API and client are already running. Open http://localhost:${clientPort}.`);
     process.exit(0);
   }
-  if (apiRunning || clientRunning) throw new Error('Only one application port is available. Close the existing API/client process or free ports 4000 and 5173, then retry.');
+  if (apiRunning || clientRunning) throw new Error(`Only one application port is available. Close the existing API/client process or free ports ${apiPort} and ${clientPort}, then retry.`);
   for (const workspace of ['server', 'client']) {
     const child = command('npm', ['run', 'dev', '-w', workspace]);
     children.push(child);
@@ -78,7 +82,7 @@ try {
       if (!stopping) { console.error(`${workspace} stopped (code ${code}); stopping development environment.`); stop(); }
     });
   }
-  console.log('Development environment starting: http://localhost:5173 (API port from root .env).');
+  console.log(`Development environment starting: http://localhost:${clientPort} (API port ${apiPort}).`);
 } catch (error) {
   console.error(`Startup failed: ${error.message}`);
   stop();
