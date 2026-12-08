@@ -19,7 +19,7 @@ app.use(helmet());
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173', credentials: true }));
 app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
-type AuthRequest = Request & { user?: { id: string; role: string; profileId?: string } };
+type AuthRequest = Request & { user?: { id: string; role: string; profileId?: string; department?: string } };
 type Handler = (req: AuthRequest, res: Response) => Promise<unknown> | unknown;
 const wrap = (fn: Handler) => (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req as AuthRequest, res)).catch(next);
 class ApiError extends Error { constructor(public status: number, message: string, public code = 'INVALID_REQUEST') { super(message); } }
@@ -40,7 +40,9 @@ const auth = async (rawReq: Request, _res: Response, next: NextFunction) => { co
   try { claims = jwt.verify(token, secret()) as { sub: string; role: string; v?: number }; } catch { fail(401, 'Invalid or expired token'); }
   const user = await User.findById(claims.sub).lean(); if (!user?.active) fail(401, 'Account unavailable');
   if ((claims.v ?? 0) !== (user.authVersion ?? 0)) fail(401, 'Session expired; sign in again');
-   req.user = { id: claims.sub, role: user.role || 'Viewer', profileId: user.profileId ? String(user.profileId) : undefined }; next();
+   const department = user.profileId ? String((await Profile.findById(user.profileId).select('work.department').lean())?.work?.department || '').trim() : '';
+   const fullAccess = ['admin', 'management'].includes(department.toLowerCase());
+   req.user = { id: claims.sub, role: fullAccess ? 'Admin' : user.role || 'Viewer', profileId: user.profileId ? String(user.profileId) : undefined, department: department || undefined }; next();
   } catch (error) { next(error); }
 };
 const permit = (...roles: string[]) => (req: Request, _res: Response, next: NextFunction) => { if (!(req as AuthRequest).user || !roles.includes((req as AuthRequest).user!.role)) return next(new ApiError(403, 'Not authorized')); next(); };
@@ -101,7 +103,7 @@ app.get('/api/v1/users', admin, wrap(async (_req, res) => ok(res, await User.fin
 app.post('/api/v1/users', admin, wrap(async (req, res) => {
   const v = z.object({ email: z.email(), password: z.string().min(12).max(128), role: z.enum(['Accountant','Viewer']), profileId: z.string() }).parse(req.body);
   const profile = await Profile.findById(oid(v.profileId));
-  if (!profile || !['office','field executive'].includes((profile.work?.department || '').trim().toLowerCase())) fail(422, 'Assign an Office or Field Executive profile');
+  if (!profile || !['office','field executive','admin','management'].includes((profile.work?.department || '').trim().toLowerCase())) fail(422, 'Assign an Office, Field Executive, Admin or Management profile');
   ok(res, await User.create({ email: v.email.toLowerCase(), passwordHash: await bcrypt.hash(v.password, 12), role: v.role, active: true, profileId: profile._id }));
 }));
 app.post('/api/v1/auth/change-password', rateLimit({ windowMs: 15 * 60 * 1000, limit: 5 }), wrap(async (req, res) => {
@@ -522,7 +524,24 @@ app.get('/api/v1/digital/balances', wrap(async (req, res) => {
   if (!id) fail(400, 'Select an Office profile');
   officeAccess(req, id);
   const [receipts, handovers] = await Promise.all([DigitalReceipt.find({ profileId: oid(id) }).lean(), DigitalHandover.find({ profileId: oid(id) }).lean()]);
-  ok(res, { cashPaise: receipts.reduce((s,r) => s + (r.cashPaise || 0), 0) - handovers.reduce((s,h) => s + (h.cashPaise || 0), 0), bankPaise: receipts.reduce((s,r) => s + (r.bankPaise || 0), 0) - handovers.reduce((s,h) => s + (h.bankPaise || 0), 0) });
+  const totalCash = receipts.reduce((s,r) => s + (r.cashPaise || 0), 0);
+  const totalBank = receipts.reduce((s,r) => s + (r.bankPaise || 0), 0);
+  const done = handovers.filter(h => h.status !== 'Pending');
+  const pending = handovers.filter(h => h.status === 'Pending');
+  const doneCash = done.reduce((s,h) => s + (h.cashPaise || 0), 0);
+  const doneBank = done.reduce((s,h) => s + (h.bankPaise || 0), 0);
+  const pendingCash = pending.reduce((s,h) => s + (h.cashPaise || 0), 0);
+  const pendingBank = pending.reduce((s,h) => s + (h.bankPaise || 0), 0);
+  ok(res, {
+    cashPaise: totalCash - doneCash,
+    bankPaise: totalBank - doneBank,
+    settledCashPaise: doneCash,
+    settledBankPaise: doneBank,
+    pendingCashPaise: pendingCash,
+    pendingBankPaise: pendingBank,
+    availableCashPaise: totalCash - doneCash - pendingCash,
+    availableBankPaise: totalBank - doneBank - pendingBank,
+  });
 }));
 app.post('/api/v1/digital/handovers', edit, wrap(async (req, res) => {
   const v = z.object({ profileId: z.string(), date, to: z.string().trim().min(1).max(150), cashPaise: z.number().int().min(0).safe(), bankPaise: z.number().int().min(0).safe() }).refine(x => x.cashPaise + x.bankPaise > 0, 'Enter an amount').parse(req.body);
@@ -531,11 +550,36 @@ app.post('/api/v1/digital/handovers', edit, wrap(async (req, res) => {
     const profile = await officeProfile(v.profileId, session);
     await Counter.findOneAndUpdate({ _id: `digital-finance:${v.profileId}` }, { $inc: { value: 1 } }, { upsert: true, session });
     const [receipts, handovers] = await Promise.all([DigitalReceipt.find({ profileId: profile._id }).session(session).lean(), DigitalHandover.find({ profileId: profile._id }).session(session).lean()]);
-    const availableCash = receipts.reduce((s,r) => s + (r.cashPaise || 0), 0) - handovers.reduce((s,h) => s + (h.cashPaise || 0), 0);
-    const availableBank = receipts.reduce((s,r) => s + (r.bankPaise || 0), 0) - handovers.reduce((s,h) => s + (h.bankPaise || 0), 0);
+    const reservedCash = handovers.reduce((s,h) => s + (h.cashPaise || 0), 0);
+    const reservedBank = handovers.reduce((s,h) => s + (h.bankPaise || 0), 0);
+    const availableCash = receipts.reduce((s,r) => s + (r.cashPaise || 0), 0) - reservedCash;
+    const availableBank = receipts.reduce((s,r) => s + (r.bankPaise || 0), 0) - reservedBank;
     if (v.cashPaise > availableCash || v.bankPaise > availableBank) fail(409, 'Digital receipt balance is insufficient');
-    const handover = (await DigitalHandover.create([{ ...v, profileId: profile._id, actorId: oid(req.user!.id) }], { session }))[0];
-    if (v.cashPaise) await Payment.create([{ date: v.date, party: `Digital handover from ${profile.name}`, profileId: profile._id, category: 'Profile', direction: 'Receive', cashPaise: v.cashPaise, voucherPaise: 0, amountPaise: v.cashPaise, description: 'Digital receipt cash handover' }], { session });
+    return (await DigitalHandover.create([{ ...v, profileId: profile._id, status: 'Pending', actorId: oid(req.user!.id) }], { session }))[0];
+  }); ok(res, result);
+}));
+app.post('/api/v1/digital/handovers/:id/done', admin, wrap(async (req, res) => {
+  const result = await transactional(req, async session => {
+    const handover = await DigitalHandover.findOne({ _id: oid(req.params.id) }).session(session);
+    if (!handover) fail(404, 'Handover not found');
+    officeAccess(req, String(handover.profileId));
+    if (handover.status !== 'Pending') fail(409, 'Handover is already marked Done');
+    const profile = await officeProfile(String(handover.profileId), session);
+    const [receipts, otherDone] = await Promise.all([
+      DigitalReceipt.find({ profileId: handover.profileId }).session(session).lean(),
+      DigitalHandover.find({ profileId: handover.profileId, status: { $ne: 'Pending' }, _id: { $ne: handover._id } }).session(session).lean(),
+    ]);
+    const settledCash = otherDone.reduce((s,h) => s + (h.cashPaise || 0), 0);
+    const settledBank = otherDone.reduce((s,h) => s + (h.bankPaise || 0), 0);
+    if (settledCash + (handover.cashPaise || 0) > receipts.reduce((s,r) => s + (r.cashPaise || 0), 0) || settledBank + (handover.bankPaise || 0) > receipts.reduce((s,r) => s + (r.bankPaise || 0), 0)) fail(409, 'Digital receipt balance is insufficient');
+    handover.status = 'Done';
+    handover.doneAt = new Date();
+    handover.doneBy = oid(req.user!.id);
+    handover.postedAt = new Date();
+    await handover.save({ session });
+    if (handover.cashPaise) {
+      await Payment.create([{ date: handover.date, party: `Digital handover from ${profile.name}`, profileId: profile._id, category: 'Profile', direction: 'Receive', cashPaise: handover.cashPaise, voucherPaise: 0, amountPaise: handover.cashPaise, description: 'Digital receipt cash handover' }], { session });
+    }
     return handover;
   }); ok(res, result);
 }));
@@ -693,14 +737,14 @@ app.post('/api/v1/handovers', edit, wrap(async (req, res) => {
   }); ok(res, result);
 }));
 app.get('/api/v1/overview', wrap(async (_req, res) => {
-  const [profiles, archivedProfiles, reactiveProfiles, people, allPeople, books, bookStock, boxStock, boxesInHand, bills, money, digitalHandovers] = await Promise.all([Profile.countDocuments({ status: 'Active' }), Profile.countDocuments({ status: 'Archive' }), Profile.countDocuments({ reactivatedFrom: true }), Person.countDocuments({ status: 'Active' }), Person.countDocuments(), Book.countDocuments({ status: 'Issued' }), Book.countDocuments({ status: { $ne: 'Issued' } }), Box.countDocuments({ status: 'Fresh' }), Box.countDocuments({ status: 'Issued' }), Bill.countDocuments({ voidedAt: { $exists: false } }), financialBalance(), DigitalHandover.find().lean()]);
+  const [profiles, archivedProfiles, reactiveProfiles, people, allPeople, books, bookStock, boxStock, boxesInHand, bills, money, digitalHandovers] = await Promise.all([Profile.countDocuments({ status: 'Active' }), Profile.countDocuments({ status: 'Archive' }), Profile.countDocuments({ reactivatedFrom: true }), Person.countDocuments({ status: 'Active' }), Person.countDocuments(), Book.countDocuments({ status: 'Issued' }), Book.countDocuments({ status: { $ne: 'Issued' } }), Box.countDocuments({ status: 'Fresh' }), Box.countDocuments({ status: 'Issued' }), Bill.countDocuments({ voidedAt: { $exists: false } }), financialBalance(), DigitalHandover.find({ status: { $ne: 'Pending' } }).lean()]);
   ok(res, { ...money, bankPaise: digitalHandovers.reduce((sum, h) => sum + (h.bankPaise || 0), 0), activeProfiles: profiles, archivedProfiles, reactiveProfiles, totalProfiles: profiles + archivedProfiles + await Profile.countDocuments({ status: 'Closed' }), activePeople: people, totalPeople: allPeople, bookStock, boxStock, booksInHand: books, boxesInHand, pendingBillsEstimate: Math.max(0, books - bills) });
 }));
 app.get('/api/v1/reports/bill-summary', wrap(async (_req, res) => { const bills = await Bill.find({ voidedAt: { $exists: false } }).lean(); ok(res, ['Commission','Non-Commission'].map(mode => ({ mode, count: bills.filter(b => b.mode === mode).length, netPaise: bills.filter(b => b.mode === mode).reduce((s, b) => s + (b.netAmountPaise || 0), 0) }))); }));
 app.get('/api/v1/day-book', wrap(async (req, res) => {
   const from = String(req.query.from || ''), to = String(req.query.to || '');
   const within = (day: string) => (!from || day >= from) && (!to || day <= to);
-  const [payments, vouchers, handovers, bills, digitalHandovers] = await Promise.all([Payment.find().lean(), Voucher.find().lean(), Handover.find().lean(), Bill.find({ voidedAt: { $exists: false } }).lean(), DigitalHandover.find().lean()]);
+  const [payments, vouchers, handovers, bills, digitalHandovers] = await Promise.all([Payment.find().lean(), Voucher.find().lean(), Handover.find().lean(), Bill.find({ voidedAt: { $exists: false } }).lean(), DigitalHandover.find({ status: { $ne: 'Pending' } }).lean()]);
   const rows = [
     ...payments.filter(p => !p.reversedAt).map(p => ({ _id: String(p._id), date: p.date, type: 'Payment', party: p.party, cashPaise: (p.direction === 'Pay' ? -1 : 1) * (p.cashPaise == null ? (p.method === 'Cash' ? p.amountPaise || 0 : 0) : p.cashPaise), voucherPaise: (p.direction === 'Pay' ? -1 : 1) * (p.voucherPaise || 0) })),
     ...vouchers.filter(v => !v.reversedAt).map(v => ({ _id: String(v._id), date: v.date, type: 'Voucher', party: v.description || v.party, cashPaise: v.type === 'Conversion' ? -(v.amountPaise || 0) : 0, voucherPaise: v.type === 'Conversion' || v.type === 'Receipt' ? v.amountPaise || 0 : -(v.amountPaise || 0) })),

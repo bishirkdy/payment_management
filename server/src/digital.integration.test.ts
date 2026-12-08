@@ -34,9 +34,14 @@ describe('digital receipts and office handover', () => {
       expect((await post('digital/receipts', receipt)).status).toBe(409);
       expect((await get('overview')).body.data).toMatchObject({ cashPaise: 0, bankPaise: 0 });
       expect((await post('digital/handovers', { profileId: String(office._id), date, to: 'Main Office', cashPaise: 2501, bankPaise: 0 })).status).toBe(409);
-      expect((await post('digital/handovers', { profileId: String(office._id), date, to: 'Main Office', cashPaise: 2500, bankPaise: 500 })).status).toBe(200);
+      const handover = await post('digital/handovers', { profileId: String(office._id), date, to: 'Main Office', cashPaise: 2500, bankPaise: 500 });
+      expect(handover.status).toBe(200);
+      expect(handover.body.data.status).toBe('Pending');
+      expect((await get('overview')).body.data).toMatchObject({ cashPaise: 0, bankPaise: 0 });
+      expect((await get(`digital/balances?profileId=${office._id}`)).body.data).toMatchObject({ cashPaise: 2500, bankPaise: 500, pendingCashPaise: 2500, pendingBankPaise: 500, availableCashPaise: 0, availableBankPaise: 0 });
+      expect((await post(`digital/handovers/${handover.body.data._id}/done`, {})).status).toBe(200);
       expect((await get('overview')).body.data).toMatchObject({ cashPaise: 2500, bankPaise: 500 });
-      expect((await get(`digital/balances?profileId=${office._id}`)).body.data).toEqual({ cashPaise: 0, bankPaise: 0 });
+      expect((await get(`digital/balances?profileId=${office._id}`)).body.data).toMatchObject({ cashPaise: 0, bankPaise: 0, settledCashPaise: 2500, settledBankPaise: 500 });
     } finally { await mongoose.connection.dropDatabase(); await mongoose.disconnect(); }
   }, 60000);
 });

@@ -21,18 +21,15 @@ try {
       { upsert: true },
     );
   }
-  await Department.updateOne(
-    { normalizedName: "field executive" },
-    {
-      $setOnInsert: {
-        name: "Field Executive",
-        normalizedName: "field executive",
-      },
-    },
-    { upsert: true },
-  );
+  for (const name of ["Field Executive", "Office", "Admin", "Management"]) {
+    await Department.updateOne(
+      { normalizedName: name.toLowerCase() },
+      { $setOnInsert: { name, normalizedName: name.toLowerCase() } },
+      { upsert: true },
+    );
+  }
   console.log(
-    "Initial admin and Field Executive department ready. Existing admin password was not modified.",
+    "Initial admin and Field Executive, Office, Admin, Management departments ready. Existing admin password was not modified.",
   );
 } finally {
   await mongoose.disconnect();

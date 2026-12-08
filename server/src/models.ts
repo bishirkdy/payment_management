@@ -416,6 +416,10 @@ export const DigitalHandover = mongoose.model('DigitalHandover', new Schema({
   date: { type: String, required: true },
   cashPaise: { type: Number, min: 0, default: 0 },
   bankPaise: { type: Number, min: 0, default: 0 },
+  status: { type: String, enum: ['Pending', 'Done'], default: 'Done' },
+  doneAt: Date,
+  doneBy: Schema.Types.ObjectId,
+  postedAt: Date,
   actorId: Schema.Types.ObjectId,
 }, opts));
 

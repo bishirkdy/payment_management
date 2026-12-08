@@ -108,6 +108,34 @@ function Select({
     </label>
   );
 }
+function Suggest({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: string[];
+}) {
+  const listId = `suggest-${label.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}`;
+  return (
+    <label>
+      <span className="label">{label}</span>
+      <input
+        className="field"
+        list={listId}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete="off"
+      />
+      <datalist id={listId}>
+        {options.map((o) => <option key={o} value={o} />)}
+      </datalist>
+    </label>
+  );
+}
 function useAction() {
   const client = useQueryClient();
   const [error, setError] = useState("");
@@ -307,6 +335,23 @@ function Profile() {
   const { data: matches } = useData<Row[]>(
     `/profiles?q=${encodeURIComponent(query)}`,
   );
+  const { data: departments } = useData<Row[]>('/departments');
+  const departmentOptions = ['', ...new Set([
+    'Admin', 'Management', 'Office', 'Field Executive',
+    ...(departments || []).map((d) => d.name),
+  ].filter(Boolean))];
+  const { data: allProfiles } = useData<Row[]>('/profiles?limit=100', 'profile-suggestions');
+  const uniq = (values: unknown[]) => [...new Set(values.map((v) => String(v || '').trim()).filter(Boolean))];
+  const personalOptions = (key: string, parentKey?: string, parentValue?: string) => uniq(
+    (allProfiles || [])
+      .filter((p) => !parentKey || !parentValue || String(p[parentKey] || '').trim() === parentValue)
+      .map((p) => p[key]),
+  );
+  const workOptions = (key: string, parentKey?: string, parentValue?: string) => {
+    const rows = (allProfiles || []).filter((p) => !parentKey || !parentValue || String(p.work?.[parentKey] || '').trim() === parentValue);
+    if (key === 'pins' || key === 'areas') return uniq(rows.flatMap((p) => p.work?.[key] || []));
+    return uniq(rows.map((p) => p.work?.[key]));
+  };
   const [selected, setSelected] = useState<Row | null>(null);
   const [form, setForm] = useState<typeof blank>(structuredClone(blank));
   const [panel, setPanel] = useState("");
@@ -447,48 +492,33 @@ function Profile() {
           </Button>
           {panel === sections[0] && (
             <div className="gridform">
-              {fields([
-                "name",
-                "houseName",
-                "mobile",
-                "place",
-                "localBodyType",
-                "localBodyName",
-                "landmark",
-                "pin",
-                "district",
-                 "state",
-                 "country",
-                 "joiningDate",
-                 "archiveDate",
-                 "endingDate",
-              ])}
+              {fields(["name", "houseName", "mobile", "place", "landmark", "joiningDate", "archiveDate", "endingDate"])}
+              <Suggest label="Country" value={form.country} onChange={(v) => set("country", v)} options={personalOptions("country")} />
+              <Suggest label="State" value={form.state} onChange={(v) => set("state", v)} options={personalOptions("state", "country", form.country)} />
+              <Suggest label="District" value={form.district} onChange={(v) => set("district", v)} options={personalOptions("district", "state", form.state)} />
+              <Suggest label="Local body type" value={form.localBodyType} onChange={(v) => set("localBodyType", v)} options={personalOptions("localBodyType", "district", form.district)} />
+              <Suggest label="Local body name" value={form.localBodyName} onChange={(v) => set("localBodyName", v)} options={personalOptions("localBodyName", "localBodyType", form.localBodyType)} />
+              <Suggest label="PIN code" value={form.pin} onChange={(v) => set("pin", v)} options={personalOptions("pin", "localBodyName", form.localBodyName)} />
             </div>
           )}
           {panel === sections[1] && (
             <div className="gridform">
-              {(
-                [
-                  "country",
-                  "state",
-                  "district",
-                  "localBodyType",
-                  "localBodyName",
-                   "department",
-                   "ward",
-                ] as const
-              ).map((k) => (
-                <Field
-                  key={k}
-                  label={k}
-                  value={form.work[k]}
-                  onChange={(v) => work(k, v)}
-                />
-              ))}
+              <Suggest label="Work country" value={form.work.country} onChange={(v) => work("country", v)} options={workOptions("country")} />
+              <Suggest label="Work state" value={form.work.state} onChange={(v) => work("state", v)} options={workOptions("state", "country", form.work.country)} />
+              <Suggest label="Work district" value={form.work.district} onChange={(v) => work("district", v)} options={workOptions("district", "state", form.work.state)} />
+              <Suggest label="Local body type" value={form.work.localBodyType} onChange={(v) => work("localBodyType", v)} options={workOptions("localBodyType", "district", form.work.district)} />
+              <Suggest label="Local body name" value={form.work.localBodyName} onChange={(v) => work("localBodyName", v)} options={workOptions("localBodyName", "localBodyType", form.work.localBodyType)} />
+              <Suggest label="Ward / division" value={form.work.ward} onChange={(v) => work("ward", v)} options={workOptions("ward", "localBodyName", form.work.localBodyName)} />
+              <Select
+                label="department"
+                value={form.work.department}
+                onChange={(v) => work("department", v)}
+                options={departmentOptions}
+              />
               {(["pins", "areas"] as const).map((k) => (
                 <Field
                   key={k}
-                  label={`Work ${k} (comma-separated)`}
+                  label={`${k === "pins" ? "PIN codes" : "Areas"} (comma-separated)`}
                   value={form.work[k].join(", ")}
                   onChange={(v) =>
                     work(k, [
@@ -1415,24 +1445,56 @@ function Reports() {
     </div>
   );
 }
+const locationFields = ["country", "state", "district", "localBodyType", "localBodyName", "pin", "ward", "area"] as const;
+type LocationField = typeof locationFields[number];
+const locationLabels: Record<LocationField, string> = {
+  country: "Country",
+  state: "State",
+  district: "District",
+  localBodyType: "Local body type",
+  localBodyName: "Local body name",
+  pin: "PIN code",
+  ward: "Ward / division",
+  area: "Area",
+};
+function profileLocationValues(p: Row, key: LocationField): string[] {
+  const source = key === "ward" || key === "area" || key === "pin" ? p.work?.[key] : p[key] ?? p.work?.[key];
+  return (Array.isArray(source) ? source : String(source || "").split(","))
+    .map((v) => String(v).trim())
+    .filter(Boolean);
+}
 function Search() {
   const [mode, setMode] = useState("");
   const [q, setQ] = useState("");
+  const [structure, setStructure] = useState<Record<string, string>>({});
+  const { data: profiles } = useData<Row[]>("/profiles?limit=100", "search-profiles");
   const url =
-    mode === "Locations & Areas"
-      ? "/search/locations"
-      : mode === "Book Number Lookup"
-        ? "/search/books"
-        : "/search/leaves";
+    mode === "Book Number Lookup"
+      ? "/search/books"
+      : "/search/leaves";
   const { data, error } = useData<Row[]>(
     `${url}?q=${encodeURIComponent(q)}`,
     `${mode}:${q}`,
   );
+  const matches = (profiles || []).filter((p) =>
+    locationFields.every((key) => {
+      const wanted = (structure[key] || "").trim().toLowerCase();
+      if (!wanted) return true;
+      return profileLocationValues(p, key).some((v) => v.toLowerCase().includes(wanted));
+    }),
+  );
+  const options = (key: LocationField) => {
+    const index = locationFields.indexOf(key);
+    const parents = locationFields.slice(0, index).map((k) => (structure[k] || "").trim().toLowerCase());
+    return [...new Set((profiles || [])
+      .filter((p) => locationFields.slice(0, index).every((k, i) => !parents[i] || profileLocationValues(p, k).some((v) => v.toLowerCase() === parents[i])))
+      .flatMap((p) => profileLocationValues(p, key)))].sort();
+  };
   return (
     <div className="space-y-5">
       <div className="rounded-2xl bg-teal-900 p-7 text-white">
         <h2 className="text-2xl font-bold">Find records quickly</h2>
-        <p>Search locations, book serials and inclusive leaf ranges.</p>
+        <p>Search the full address hierarchy, book serials and inclusive leaf ranges.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         {["Locations & Areas", "Book Number Lookup", "Leaf Number Lookup"].map(
@@ -1450,33 +1512,51 @@ function Search() {
           ),
         )}
       </div>
-      {mode && (
+      {mode === "Locations & Areas" && (
+        <Panel title="Dependent location search">
+          <p className="text-sm text-slate-600">Each field suggests only the values that match the fields above it. Suggestions come from saved profile and work addresses.</p>
+          <div className="gridform">
+            {locationFields.map((key) => (
+              <Suggest
+                key={key}
+                label={locationLabels[key]}
+                value={structure[key] || ""}
+                onChange={(v) => setStructure((s) => ({ ...s, [key]: v }))}
+                options={options(key)}
+              />
+            ))}
+          </div>
+          <Button secondary onClick={() => setStructure({})}>Clear filters</Button>
+          <h3 className="font-bold">{matches.length} matching profiles</h3>
+          <List
+            rows={matches}
+            columns={[
+              ["Profile", (r) => r.name],
+              ["Phone", (r) => r.mobile],
+              ["Address", (r) => [r.place, r.localBodyName, r.pin, r.district].filter(Boolean).join(", ")],
+              ["Work", (r) => [r.work?.localBodyName, r.work?.ward, r.work?.district].filter(Boolean).join(", ")],
+            ]}
+          />
+        </Panel>
+      )}
+      {(mode === "Book Number Lookup" || mode === "Leaf Number Lookup") && (
         <Panel title={`${mode} · ${data?.length || 0} matches`}>
           <Field
             label="Search"
             value={q}
             onChange={setQ}
-            placeholder={
-              mode === "Leaf Number Lookup" ? "100 or 100-150" : "Start typing"
-            }
+            placeholder={mode === "Leaf Number Lookup" ? "100 or 100-150" : "Book number"}
           />
           <Feedback error={error?.message} />
           <List
             rows={data?.map((r, i) => ({ ...r, _id: r._id || String(i) }))}
-            columns={
-              mode === "Locations & Areas"
-                ? [
-                    ["Label", (r) => r.label],
-                    ["Profiles", (r) => r.count],
-                  ]
-                : [
-                    ["Book", (r) => r.bookNo],
-                    ["Type", (r) => r.type],
-                    ["Leaves", (r) => `${r.leafStart}–${r.leafEnd}`],
-                    ["Status", (r) => r.status],
-                    ["Holder", (r) => r.holderId?.name || "—"],
-                  ]
-            }
+            columns={[
+              ["Book", (r) => r.bookNo],
+              ["Type", (r) => r.type],
+              ["Leaves", (r) => `${r.leafStart}–${r.leafEnd}`],
+              ["Status", (r) => r.status],
+              ["Holder", (r) => r.holderId?.name || "—"],
+            ]}
           />
         </Panel>
       )}
