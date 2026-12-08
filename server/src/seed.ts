@@ -14,7 +14,7 @@ try {
   catch (error) { throw new Error('Cannot connect to local MongoDB. Start mongod with --replSet rs0 on port 27017, then run npm run db:init. See README.md.', { cause: error }); }
   const existing = await User.exists({ email: email.toLowerCase() });
   if (!existing) {
-    if (!password || password.length < 12) throw new Error('INITIAL_ADMIN_PASSWORD in the root .env must be at least 12 characters long to create the first admin. Existing admins keep their current password.');
+    if (!password || password.length < 8) throw new Error('INITIAL_ADMIN_PASSWORD in the root .env must be at least 8 characters long to create the first admin. Existing admins keep their current password.');
     await User.updateOne(
       { email: email.toLowerCase() },
       { $setOnInsert: { email: email.toLowerCase(), passwordHash: await bcrypt.hash(password, 12), role: 'Admin', active: true } },

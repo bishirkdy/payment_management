@@ -1,0 +1,61 @@
+import { config } from 'dotenv';
+import { resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
+import app from './app.js';
+import { User, Profile } from './models.js';
+
+config({ path: resolve(process.cwd(), '../.env') });
+describe('V212 finances in isolated MongoDB database', () => {
+  it.skipIf(!process.env.MONGODB_URI)('receives, converts, hands over and rejects overspending', async () => {
+    const uri = new URL(process.env.MONGODB_URI!);
+    uri.pathname = `/v212_${randomUUID().slice(0, 12)}`;
+    await mongoose.connect(uri.toString(), { serverSelectionTimeoutMS: 5000 });
+    try {
+      const user = await User.create({ email: `finance-${randomUUID()}@example.invalid`, role: 'Admin', passwordHash: await bcrypt.hash('finance-test-password', 12) });
+      const profile = await Profile.create({ code: 'TEST-1', name: 'Synthetic Profile', mobile: '0000000000' });
+      const login = await request(app).post('/api/v1/auth/login').send({ email: user.email, password: 'finance-test-password' });
+      const token = login.body.data.token;
+      const post = (path: string, data: object) => request(app).post(`/api/v1/${path}`).set('Authorization', `Bearer ${token}`).set('Idempotency-Key', randomUUID()).send(data);
+      const date = '2026-12-06';
+      expect((await post('payments', { date, category: 'Profile', profileId: String(profile._id), party: profile.name, direction: 'Receive', cashPaise: 100000, voucherPaise: 0 })).status).toBe(200);
+      const ledger = await request(app).get(`/api/v1/profiles/${profile._id}/partner-ledger`).set('Authorization', `Bearer ${token}`);
+      expect(ledger.body.data).toMatchObject([{ type: 'Given', amountPaise: 100000 }]);
+      expect((await post('vouchers', { date, type: 'Conversion', party: 'Exchange', amountPaise: 30000 })).status).toBe(200);
+      expect((await post('handovers', { date, by: 'Office', to: 'Treasurer', cashPaise: 25000, voucherPaise: 10000 })).status).toBe(200);
+      const overview = await request(app).get('/api/v1/overview').set('Authorization', `Bearer ${token}`);
+      expect(overview.body.data).toMatchObject({ cashPaise: 45000, voucherPaise: 20000, handOverPaise: 65000 });
+      expect((await post('payments', { date, category: 'Profile', profileId: String(profile._id), party: profile.name, direction: 'Pay', cashPaise: 45001, voucherPaise: 0 })).status).toBe(409);
+      expect((await post('vouchers', { date, type: 'Conversion', amountPaise: 45001 })).status).toBe(409);
+      const book = await request(app).get('/api/v1/cash-book').set('Authorization', `Bearer ${token}`);
+      expect(book.body.data.rows.at(-1)).toMatchObject({ balanceCashPaise: 45000, balanceVoucherPaise: 20000 });
+      const order = await post('press-orders', { date, pressName: 'Sample Press', mode: 'Book', type: 'General', prefix: 'T', start: 1, count: 2, numbering: 'Single', leavesPerBook: 100, amountPerBookPaise: 500 });
+      expect(order.status).toBe(200);
+      expect((await post(`press-orders/${order.body.data._id}/receive`, { date })).status).toBe(200);
+      expect((await post(`press-orders/${order.body.data._id}/receive`, { date })).status).toBe(409);
+      const books = await request(app).get('/api/v1/books').set('Authorization', `Bearer ${token}`);
+      expect(books.body.data.map((b: { bookNo: string }) => b.bookNo).sort()).toEqual(['T1','T2']);
+      const report = await request(app).get('/api/v1/reports/v212?type=Books%20with%20Type%20and%20Stock').set('Authorization', `Bearer ${token}`);
+      expect(report.body.data.rows).toContainEqual(['General', 2, 2, 0]);
+      expect((await request(app).post('/api/v1/box-types').set('Authorization', `Bearer ${token}`).send({ name: 'Large' })).status).toBe(200);
+      const boxOrder = await post('press-orders', { date, pressName: 'Sample Press', mode: 'Box', type: 'Large', prefix: 'L', start: 1, count: 2, numbering: 'Single', amountPerBookPaise: 50 });
+      expect(boxOrder.status).toBe(200);
+      expect((await post(`press-orders/${boxOrder.body.data._id}/receive`, { date })).status).toBe(200);
+      expect((await post('boxes/paid', { profileId: String(profile._id), qty: 1, date, boxType: 'Large' })).status).toBe(409);
+      expect((await post('boxes/issue', { profileId: String(profile._id), qty: 1, date, boxType: 'Large' })).status).toBe(200);
+      expect((await post('boxes/paid', { profileId: String(profile._id), qty: 1, date, boxType: 'Large' })).status).toBe(200);
+      const asset = await post(`profiles/${profile._id}/assets`, { name: 'Sample Asset', code: 'A1', valuePaise: 2500, givenDate: date });
+      expect(asset.status).toBe(200);
+      expect((await post(`profiles/${profile._id}/assets/${asset.body.data._id}/return`, { returnDate: date, returnReason: 'Returned intact' })).body.data.returnReason).toBe('Returned intact');
+      expect((await post(`profiles/${profile._id}/assets/${asset.body.data._id}/return`, { returnDate: date, returnReason: 'Duplicate' })).status).toBe(409);
+      expect((await post('special-notes', { date, text: 'Profile-only note', profileId: String(profile._id) })).status).toBe(200);
+      const profileNotes = await request(app).get(`/api/v1/special-notes?profileId=${profile._id}`).set('Authorization', `Bearer ${token}`);
+      expect(profileNotes.body.data).toMatchObject([{ text: 'Profile-only note' }]);
+      const officeNotes = await request(app).get('/api/v1/special-notes').set('Authorization', `Bearer ${token}`);
+      expect(officeNotes.body.data).toEqual([]);
+    } finally { await mongoose.connection.dropDatabase(); await mongoose.disconnect(); }
+  }, 30000);
+});
