@@ -4,24 +4,29 @@
 @tailwind utilities;
 
 body {
-    @apply bg-slate-100 text-slate-800;
-    font-family: Inter, system-ui, sans-serif;
+    background: #eef2f6;
+    color: #0f172a;
+    font: 13px/1.4 'Segoe UI', Arial, sans-serif;
 }
 
 .card {
-    @apply rounded-2xl bg-white shadow-sm border border-slate-200 p-5;
+    @apply border border-slate-200 bg-white p-4 shadow-sm;
+    border-radius: 10px;
 }
 
 .btn {
-    @apply inline-flex items-center justify-center rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50;
+    @apply inline-flex items-center justify-center bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50;
+    border-radius: 7px;
 }
 
 .ghost {
-    @apply inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium hover:bg-slate-50;
+    @apply inline-flex items-center justify-center border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50;
+    border-radius: 7px;
 }
 
 .field {
-    @apply w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-200;
+    @apply w-full border border-slate-400 bg-white px-3 py-2 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-200;
+    border-radius: 5px;
 }
 
 .label {
@@ -41,12 +46,34 @@ table {
 }
 
 th {
-    @apply border-b border-slate-200 py-2 text-xs font-semibold text-slate-500;
+    @apply border-b border-slate-300 bg-slate-100 px-2 py-2 text-xs font-bold text-slate-700;
 }
 
 td {
-    @apply border-b border-slate-100 py-2 pr-2;
+    @apply border-b border-slate-200 px-2 py-2;
 }
+
+.v248-header { background: linear-gradient(180deg, #fff, #f8fafc); border-bottom: 1px solid #cbd5e1; box-shadow: 0 2px 8px #0f172a0a; }
+.v248-brand { color: #0f172a; font-weight: 800; letter-spacing: -.2px; }
+.v248-clock { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 10px; padding: 6px 12px; color: #1e3a8a; }
+.v248-nav { background: #e2e8f0; border-top: 1px solid #cbd5e1; }
+.v248-tab { --tab-bg: #f8fafc; --tab-color: #1e3a8a; background: var(--tab-bg); color: var(--tab-color); border: 1px solid #94a3b8; padding: 8px 12px; border-radius: 9px; font-weight: 700; white-space: nowrap; }
+.v248-tab:hover { transform: translateY(-1px); filter: brightness(.97); }
+.v248-tab[aria-pressed="true"] { background: var(--tab-color); color: #fff; border-color: var(--tab-color); box-shadow: 0 3px 10px #0f172a33; }
+.v248-subnav { background: #f8fafc; border-top: 1px solid #dbe4ef; border-radius: 0 0 10px 10px; }
+.v248-subtab { color: #173650; background: #fff; border: 1px solid #cbd5e1; border-radius: 7px; padding: 7px 12px; font-weight: 700; white-space: nowrap; }
+.v248-subtab.active { color: #fff; background: #17365d; border-color: #17365d; }
+.v248-resource-card { min-width: 0; }
+.v248-resource-card h3 { color: #153b50; }
+.v248-dashboard .v248-stat { display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 76px; min-height: 58px; border: 1px solid #cbd5e1; border-top: 3px solid #087e83; border-radius: 5px; background: #fff; color: #173650; padding: 4px 7px; text-align: center; }
+.v248-dashboard .v248-stat span { display: block; font-size: 11px; font-weight: 700; }
+.v248-dashboard .v248-stat strong { display: block; font-size: 17px; line-height: 1.1; }
+.v248-dashboard .v248-stat button { font-size: 12px; color: #155e75; }
+.v248-dashboard .v248-hand { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 142px; border: 1px solid #cbd5e1; border-radius: 5px; background: #fff; padding: 5px 9px; color: #173650; }
+.v248-dashboard .v248-hand button { font-size: 26px; font-weight: 800; color: #17365d; min-height: 31px; }
+.v248-dashboard .v248-hand small { max-width: 240px; font-size: 11px; text-align: center; }
+table { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .v248-brand { font-size: 20px; } .v248-header-inner { justify-content: center; text-align: center; } .v248-tab { padding: 6px 9px; font-size: 11px; } }
 
 @media print {
     body {

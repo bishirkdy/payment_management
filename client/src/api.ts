@@ -70,3 +70,38 @@ export const rupees = (paise: number | undefined) =>
   `₹${((paise || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 export const paise = (rupees: string | number) =>
   Math.round(Number(rupees || 0) * 100);
+
+export async function apiBlob(path: string): Promise<Blob> {
+  const send = () => fetch('/api/v1' + path, {
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  let response = await send();
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    const renewed = await fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'include' });
+    if (renewed.ok) {
+      token = (await parseApiResponse<{ token: string }>(renewed)).token;
+      response = await send();
+    }
+  }
+  if (!response.ok) throw new Error(`API request failed (HTTP ${response.status}). Check that the server is running on the configured PORT.`);
+  return response.blob();
+}
+
+export async function apiUpload(path: string, formData: FormData): Promise<unknown> {
+  const send = () => fetch('/api/v1' + path, {
+    method: 'POST',
+    credentials: 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+  let response = await send();
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    const renewed = await fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'include' });
+    if (renewed.ok) {
+      token = (await parseApiResponse<{ token: string }>(renewed)).token;
+      response = await send();
+    }
+  }
+  return parseApiResponse(response);
+}

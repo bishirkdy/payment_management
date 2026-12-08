@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode, type FormEvent } from "react";
+import { useState, useEffect, type ReactNode, type FormEvent, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
@@ -7,21 +7,23 @@ import {
   Routes,
   Navigate,
   useNavigate,
+  useLocation,
 } from "react-router-dom";
 import { api, setToken, today, rupees, paise, type Row } from "./api";
+import { People, PaymentsV212, VoucherV212, DayBookV212, CashBookV212, HandoverV212, CategoryV212, StatusV212, PressOrders, ExportCsv, V212Reports } from './v212';
+import { OfficeBoxing } from './v248';
+import { DigitalBooks, DigitalReceipts } from './digital';
+import { Resources } from './resources';
 
-const nav = [
-  "Overview",
-  "Profile",
-  "Book",
-  "Box",
-  "Bill",
-  "Payments",
-  "Voucher",
-  "Reports",
-  "Search",
-  "Special Note",
-  "Change Password",
+const navGroups = [
+  { name: 'Overview', tabs: ['Overview'], color: '#1e3a8a', bg: '#eff6ff' },
+  { name: 'Contacts', tabs: ['Profile','People'], color: '#0369a1', bg: '#f0f9ff' },
+  { name: 'Inventory', tabs: ['Book','Box'], color: '#3730a3', bg: '#eef2ff' },
+  { name: 'Transactions', tabs: ['Bill','Payments','Voucher','Digital Receipts'], color: '#15803d', bg: '#f0fdf4' },
+  { name: 'Accounts', tabs: ['Day Book','Cash Book','Handover'], color: '#166534', bg: '#ecfdf5' },
+  { name: 'Management', tabs: ['Category','Status','Reports','Special Note'], color: '#075985', bg: '#e0f2fe' },
+  { name: 'Resources', tabs: ['Resources'], color: '#115e59', bg: '#ecfdf5' },
+  { name: 'Search', tabs: ['Search'], color: '#075985', bg: '#f0f9ff' },
 ];
 const path = (label: string) => "/" + label.toLowerCase().replaceAll(" ", "-");
 function useData<T = Row[]>(url: string, key = url) {
@@ -215,7 +217,7 @@ function Login({
           className="text-3xl font-bold text-teal-800"
           style={{ fontFamily: "Georgia,serif" }}
         >
-          CMC MADAVOOR
+          CM Memorial Centre Madavoor
         </div>
         <p>Accounts And Receipt Management</p>
         <Field
@@ -241,39 +243,24 @@ function Login({
 function Overview() {
   const { data, isLoading, error } =
     useData<Record<string, number>>("/overview");
+  const [reveal, setReveal] = useState(false);
+  const [expanded, setExpanded] = useState('');
   if (isLoading) return <p>Loading overview…</p>;
   if (error) return <Feedback error={error.message} />;
-  const cards: [string, number, string][] = [
-    ["Active Profiles", data?.activeProfiles || 0, "profile"],
-    ["Books In-Hand", data?.booksInHand || 0, "book"],
-    ["Boxes In-Hand", data?.boxesInHand || 0, "box"],
-    ["Pending Bills (estimate)", data?.pendingBillsEstimate || 0, "bill"],
+  const cards: [string, number, string, string][] = [
+    ["Profile", data?.totalProfiles || 0, "profile", `Active ${data?.activeProfiles || 0} · Archive ${data?.archivedProfiles || 0} · Reactive ${data?.reactiveProfiles || 0}`],
+    ["People", data?.totalPeople || 0, "people", `Active ${data?.activePeople || 0}`],
+    ["Books", data?.bookStock || 0, "book", `Issued ${data?.booksInHand || 0}`],
+    ["Box", data?.boxStock || 0, "box", `Issued ${data?.boxesInHand || 0}`],
   ];
   return (
     <div className="space-y-5">
-      <Link
-        to="/voucher"
-        className="block rounded-2xl bg-teal-900 p-7 text-white shadow-lg"
-      >
-        <p className="text-sm opacity-80">Hand Over · open Voucher →</p>
-        <p className="mt-2 text-4xl font-bold">{rupees(data?.handOverPaise)}</p>
-        <div className="mt-4 flex gap-8 text-sm">
-          <span>Cash {rupees(data?.cashPaise)}</span>
-          <span>Voucher {rupees(data?.voucherPaise)}</span>
-        </div>
-      </Link>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {cards.map(([title, value, to]) => (
-          <Link
-            key={title}
-            to={"/" + to}
-            className="card hover:border-teal-500"
-          >
-            <span className="text-sm text-slate-500">{title}</span>
-            <p className="mt-2 text-3xl font-bold text-teal-900">{value}</p>
-          </Link>
-        ))}
+      <div className="v248-dashboard flex flex-wrap items-stretch justify-center gap-2 border-y border-slate-300 py-3">
+        {cards.slice(0,2).map(([title,value,to]) => <div key={to} className="v248-stat"><Link to={`/${to}`} className="block" title={`Open ${title}`}><span>{title}</span><strong>{value}</strong></Link><button type="button" aria-label={`Show ${title} details`} onClick={() => setExpanded(expanded === title ? '' : title)}>+</button></div>)}
+        <section className="v248-hand"><Link to="/handover" className="font-bold">Handover →</Link><button type="button" onClick={() => setReveal(!reveal)} aria-pressed={reveal}>{reveal ? rupees(data?.handOverPaise) : '₹'}</button>{reveal && <small>Cash {rupees(data?.cashPaise)} · Voucher {rupees(data?.voucherPaise)} · Digital bank {rupees(data?.bankPaise)}</small>}</section>
+        {cards.slice(2).map(([title,value,to]) => <div key={to} className="v248-stat"><Link to={`/${to}`} className="block" title={`Open ${title}`}><span>{title}</span><strong>{value}</strong></Link><button type="button" aria-label={`Show ${title} details`} onClick={() => setExpanded(expanded === title ? '' : title)}>+</button></div>)}
       </div>
+      {expanded && <div className="mx-auto w-fit rounded border border-slate-300 bg-white px-4 py-2 text-sm text-[#173650]">{expanded}: {cards.find(c => c[0] === expanded)?.[3]}</div>}
     </div>
   );
 }
@@ -288,6 +275,14 @@ const blank = {
   pin: "",
   district: "",
   state: "",
+  country: "",
+  fatherName: "",
+  fatherMobile: "",
+  fatherPlace: "",
+  education: "",
+  joiningDate: "",
+  archiveDate: "",
+  endingDate: "",
   referral: "",
   work: {
     country: "",
@@ -296,12 +291,17 @@ const blank = {
     localBodyType: "",
     localBodyName: "",
     department: "",
+    ward: "",
     pins: [] as string[],
     areas: [] as string[],
   },
-  salary: { general: 0, nercha: 0, yatheem: 0, box: 0, allowancePaise: 0 },
+  salary: { general: 0, nercha: 0, yatheem: 0, box: 0, allowancePaise: 0, generalCommissionTwo: 0, generalAllowanceTwoPaise: 0 },
 };
 function Profile() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const linkedId = new URLSearchParams(location.search).get('id');
+  const { data: linkedProfile } = useData<Row>(linkedId ? `/profiles/${linkedId}` : '/departments', `profile-link-${linkedId}`);
   const { act, error, notice } = useAction();
   const [query, setQuery] = useState("");
   const { data: matches } = useData<Row[]>(
@@ -312,6 +312,14 @@ function Profile() {
   const [panel, setPanel] = useState("");
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState("Active");
+  useEffect(() => {
+    if (linkedId && linkedProfile && linkedProfile._id === linkedId && selected?._id !== linkedId && !dirty) {
+      setSelected(linkedProfile);
+      setForm({ ...structuredClone(blank), ...linkedProfile, work: { ...blank.work, ...linkedProfile.work }, salary: { ...blank.salary, ...linkedProfile.salary } });
+      setStatus(linkedProfile.status);
+      setPanel('Personal Information');
+    }
+  }, [linkedId, linkedProfile, selected?._id, dirty]);
   const pick = (p: Row) => {
     if (dirty && !confirm("Discard unsaved profile changes?")) return;
     setSelected(p);
@@ -327,6 +335,7 @@ function Profile() {
   };
   const clear = () => {
     if (dirty && !confirm("Discard unsaved profile changes?")) return;
+    if (linkedId) navigate('/profile', { replace: true });
     setSelected(null);
     setForm(structuredClone(blank));
     setStatus("Active");
@@ -379,6 +388,7 @@ function Profile() {
     "Box & Collection",
     "Referral, Relief & Assets",
     "Profile Status",
+    "Family & Education",
   ];
   return (
     <div className="space-y-5">
@@ -419,12 +429,12 @@ function Profile() {
         </div>
         <Feedback error={error} notice={notice} />
       </Panel>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {sections.map((s) => (
           <button
             key={s}
             onClick={() => setPanel(panel === s ? "" : s)}
-            className={`rounded-xl p-4 text-left text-sm font-semibold shadow-sm ${panel === s ? "bg-teal-700 text-white" : "bg-white"}`}
+            className={`min-h-14 rounded-lg border p-3 text-left text-base font-semibold ${panel === s ? "border-[#17365d] bg-[#17365d] text-white" : "border-slate-200 bg-white text-[#17365d] hover:bg-slate-50"}`}
           >
             {s}
           </button>
@@ -447,7 +457,11 @@ function Profile() {
                 "landmark",
                 "pin",
                 "district",
-                "state",
+                 "state",
+                 "country",
+                 "joiningDate",
+                 "archiveDate",
+                 "endingDate",
               ])}
             </div>
           )}
@@ -460,7 +474,8 @@ function Profile() {
                   "district",
                   "localBodyType",
                   "localBodyName",
-                  "department",
+                   "department",
+                   "ward",
                 ] as const
               ).map((k) => (
                 <Field
@@ -514,6 +529,8 @@ function Profile() {
                     set("salary", { ...form.salary, allowancePaise: paise(v) })
                   }
                 />
+                <Field label="General commission two %" type="number" value={form.salary.generalCommissionTwo / 100} onChange={v => set('salary', { ...form.salary, generalCommissionTwo: Math.round(Number(v) * 100) })} />
+                <Field label="General allowance two ₹" type="number" value={form.salary.generalAllowanceTwoPaise / 100} onChange={v => set('salary', { ...form.salary, generalAllowanceTwoPaise: paise(v) })} />
               </div>
             ) : (
               <div>
@@ -533,6 +550,7 @@ function Profile() {
             <>
               <History id={selected?._id} kind="box-history" />
               <BoxSummary id={selected?._id} />
+              {selected && ['office','field executive'].includes(String(form.work.department).toLowerCase()) && <OfficeBoxing profileId={selected._id} />}
             </>
           )}
           {panel === sections[6] && (
@@ -568,6 +586,7 @@ function Profile() {
               </Button>
             </div>
           )}
+          {panel === sections[8] && <div className="gridform">{fields(['fatherName','fatherMobile','fatherPlace','education'])}</div>}
         </Panel>
       )}
     </div>
@@ -613,13 +632,14 @@ function SubLedger({ id, kind }: { id?: string; kind: string }) {
   const [amount, setAmount] = useState("");
   const [name, setName] = useState("");
   const [type, setType] = useState("Given");
+  const [assetCode, setAssetCode] = useState('');
   const [entryDate, setEntryDate] = useState(today());
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!id) return;
     const body =
       kind === "assets"
-        ? { name, code: "", valuePaise: paise(amount) }
+        ? { name, code: assetCode, valuePaise: paise(amount), givenDate: entryDate }
         : kind === "reliefs"
           ? {
               date: entryDate,
@@ -632,6 +652,7 @@ function SubLedger({ id, kind }: { id?: string; kind: string }) {
     if (result) {
       setAmount("");
       setName("");
+      setAssetCode('');
     }
   };
   return id ? (
@@ -644,6 +665,7 @@ function SubLedger({ id, kind }: { id?: string; kind: string }) {
           onChange={setName}
           required
         />
+        {kind === 'assets' && <Field label="Asset number / code" value={assetCode} onChange={setAssetCode} required />}
         <Field
           label="Amount ₹"
           type="number"
@@ -651,14 +673,7 @@ function SubLedger({ id, kind }: { id?: string; kind: string }) {
           onChange={setAmount}
           required
         />
-        {kind !== "assets" && (
-          <Field
-            label="Date"
-            type="date"
-            value={entryDate}
-            onChange={setEntryDate}
-          />
-        )}
+        <Field label="Date" type="date" value={entryDate} onChange={setEntryDate} />
         {kind === "partner-ledger" && (
           <Select
             label="Type"
@@ -675,9 +690,10 @@ function SubLedger({ id, kind }: { id?: string; kind: string }) {
       <List
         rows={data}
         columns={[
-          ["Date", (r) => r.date || r.name],
+          ["Date", (r) => r.date || r.givenDate || r.name],
           ["Type", (r) => r.type || r.product || r.code],
           ["Amount", (r) => rupees(r.amountPaise ?? r.valuePaise)],
+          ...(kind === 'assets' ? [['Status', (r: Row) => r.returnedAt ? `Returned ${r.returnDate} · ${r.returnReason}` : 'In hand'],['Action', (r: Row) => r.returnedAt ? '—' : <Button secondary onClick={async () => { const reason = prompt('Reason for return'); if (reason?.trim()) await act(api(`/profiles/${id}/assets/${r._id}/return`, 'POST', { returnDate: today(), returnReason: reason.trim() })); }}>Return</Button>]] as [string, (r: Row) => ReactNode][] : []),
         ]}
       />
       {kind === "partner-ledger" && (
@@ -701,9 +717,11 @@ function SubLedger({ id, kind }: { id?: string; kind: string }) {
 function Stock({ entity }: { entity: "books" | "boxes" }) {
   const { data: records } = useData<Row[]>(`/${entity}`);
   const { data: profiles } = useData<Row[]>("/profiles?limit=100");
+  const { data: boxTypes } = useData<string[]>('/box-types');
   const { act, error, notice } = useAction();
   const [tab, setTab] = useState("");
   const [type, setType] = useState("General");
+  const [boxType, setBoxType] = useState('Box');
   const [prefix, setPrefix] = useState(entity === "boxes" ? "Q" : "");
   const [start, setStart] = useState("1");
   const [count, setCount] = useState("1");
@@ -716,7 +734,7 @@ function Stock({ entity }: { entity: "books" | "boxes" }) {
   const [qty, setQty] = useState("1");
   const [entryDate, setEntryDate] = useState(today());
   const generateBody = {
-    type: entity === "boxes" ? "Box" : type,
+    type: entity === "boxes" ? boxType : type,
     prefix,
     start: Number(start),
     count: Number(count),
@@ -743,7 +761,7 @@ function Stock({ entity }: { entity: "books" | "boxes" }) {
     const body =
       entity === "books"
         ? { profileId, ids, date: entryDate }
-        : { profileId, qty: Number(qty), boxType: "Box", date: entryDate };
+        : { profileId, qty: Number(qty), boxType, date: entryDate };
     const result = await act(
       api(`/${entity}/${action}`, "POST", body),
       "Movement recorded",
@@ -756,6 +774,9 @@ function Stock({ entity }: { entity: "books" | "boxes" }) {
       : ["Box Create & Stock", "Issue, Return & Balance"];
   return (
     <div className="space-y-5">
+      <PressOrders mode={entity === 'books' ? 'Book' : 'Box'} />
+      {entity === 'books' && <DigitalBooks />}
+      {entity === 'boxes' && <OfficeBoxing />}
       <div className="flex flex-wrap gap-2">
         {tabs.map((t) => (
           <Button
@@ -784,6 +805,7 @@ function Stock({ entity }: { entity: "books" | "boxes" }) {
                     options={["General", "Nercha", "Yatheem", "Box"]}
                   />
                 )}
+                {entity === 'boxes' && <Select label="Box type" value={boxType} onChange={setBoxType} options={boxTypes || ['Box']} />}
                 <Field
                   label="Serial prefix"
                   value={type === "Box" && entity === "books" ? "Q" : prefix}
@@ -862,12 +884,7 @@ function Stock({ entity }: { entity: "books" | "boxes" }) {
                   }
                 />
                 {entity === "boxes" && (
-                  <Field
-                    label="Quantity"
-                    type="number"
-                    value={qty}
-                    onChange={setQty}
-                  />
+                  <><Select label="Box type" value={boxType} onChange={setBoxType} options={boxTypes || ['Box']} /><Field label="Quantity" type="number" value={qty} onChange={setQty} /></>
                 )}
                 <Field
                   label="Date"
@@ -1015,6 +1032,8 @@ function BillScreen() {
   const { data: books } = useData<Row[]>("/books?limit=100");
   const { act, error, notice } = useAction();
   const [profileId, setProfile] = useState("");
+  const [billPanel, setBillPanel] = useState('Create Bill');
+  const [billSearch, setBillSearch] = useState('');
   const [mode, setMode] = useState("Non-Commission");
   const [entryDate, setEntryDate] = useState(today());
   const [bankNote, setBankNote] = useState("");
@@ -1063,7 +1082,10 @@ function BillScreen() {
   };
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap gap-2">{['Create Bill','History','Archive','Search'].map(label => <Button key={label} secondary={billPanel !== label} onClick={() => setBillPanel(label)}>{label}</Button>)}</div>
+      {billPanel === 'Create Bill' && <>
       <Panel title="Create bill">
+        <div className="flex flex-wrap gap-2"><Button secondary={mode !== 'Commission'} onClick={() => setMode('Commission')}>Field · Field Executive</Button><Button secondary={mode !== 'Non-Commission'} onClick={() => setMode('Non-Commission')}>Non Field · Other Departments</Button></div>
         <div className="gridform">
           <label>
             <span className="label">Profile</span>
@@ -1084,12 +1106,6 @@ function BillScreen() {
               ))}
             </select>
           </label>
-          <Select
-            label="Mode"
-            value={mode}
-            onChange={setMode}
-            options={["Non-Commission", "Commission"]}
-          />
           <Field
             label="Transaction date"
             value={entryDate}
@@ -1176,9 +1192,11 @@ function BillScreen() {
           <Receipt bill={preview} />
         </div>
       )}
-      <Panel title="Saved bills">
+      </>}
+      {billPanel === 'Search' && <Field label="Search profile name or bill number" value={billSearch} onChange={setBillSearch} />}
+      {billPanel !== 'Create Bill' && <Panel title={billPanel === 'Archive' ? 'Archived bills' : 'Saved bills'}>
         <List
-          rows={bills}
+          rows={bills?.filter(r => billPanel === 'Archive' ? !!r.archivedAt : billPanel === 'Search' ? `${r.billNo} ${r.personNameSnapshot}`.toLowerCase().includes(billSearch.toLowerCase()) : !r.archivedAt)}
           columns={[
             ["Bill #", (r) => r.billNo],
             ["Date", (r) => r.date],
@@ -1187,14 +1205,14 @@ function BillScreen() {
             [
               "Action",
               (r) => (
-                <Button secondary onClick={() => setPrinted(r)}>
-                  View / Print
-                </Button>
+                <div className="flex gap-2"><Button secondary onClick={() => setPrinted(r)}>View / Print</Button>{billPanel !== 'Search' && <Button secondary onClick={async () => { if (billPanel === 'Archive' || confirm(`Archive bill #${r.billNo}?`)) await act(api(`/bills/${r._id}/${billPanel === 'Archive' ? 'restore' : 'archive'}`, 'POST', billPanel === 'Archive' ? {} : { mode: 'Complete', note: '' })); }}>{billPanel === 'Archive' ? 'Restore' : 'Archive'}</Button>}</div>
               ),
             ],
           ]}
         />
+        <Feedback error={error} notice={notice} />
       </Panel>
+      }
       {printed && (
         <div className="card no-print">
           <Receipt bill={printed} />
@@ -1204,7 +1222,7 @@ function BillScreen() {
               secondary
               onClick={() =>
                 navigator.clipboard.writeText(
-                  `CMC MADAVOOR Receipt #${printed.billNo}: ${rupees(printed.netAmountPaise)}`,
+                  `CM Memorial Centre Madavoor Receipt #${printed.billNo}: ${rupees(printed.netAmountPaise)}`,
                 )
               }
             >
@@ -1335,7 +1353,10 @@ function Reports() {
   );
   return (
     <div className="space-y-5">
+      <V212Reports />
+      <div className="no-print space-y-5">
       <Panel title="Bill totals">
+        <ExportCsv name="bill-summary" headers={['Mode','Count','Net']} rows={(summary || []).map(r => [r.mode,r.count,Number(r.netPaise||0)/100])} />
         <List
           rows={summary?.map((r, i) => ({ ...r, _id: String(i) }))}
           columns={[
@@ -1359,6 +1380,7 @@ function Reports() {
             onChange={setWorked}
           />
         </div>
+        <ExportCsv name="geography" headers={['Profile','District','Work district']} rows={(geography || []).map(r => [r.name,r.district || '',r.work?.district || ''])} />
         <List
           rows={geography}
           columns={[
@@ -1375,6 +1397,7 @@ function Reports() {
           value={cutoff}
           onChange={setCutoff}
         />
+        <ExportCsv name="last-bill" headers={['Profile','Status','Last bill','Number']} rows={(latest || []).map(r => [r.profile?.name || '',r.generated ? 'Generated' : 'Not Generated',r.lastDate || 'Never',r.billNo || ''])} />
         <List
           rows={latest?.map((r, i) => ({
             ...r,
@@ -1388,6 +1411,7 @@ function Reports() {
           ]}
         />
       </Panel>
+      </div>
     </div>
   );
 }
@@ -1460,10 +1484,19 @@ function Search() {
   );
 }
 function Notes() {
-  const { data } = useData<Row[]>("/special-notes");
+  const [scope, setScope] = useState('Office');
+  const [profileId, setProfileId] = useState('');
+  const { data: profiles } = useData<Row[]>('/profiles?limit=100');
+  const { data } = useData<Row[]>(`/special-notes${scope === 'Profile' && profileId ? `?profileId=${encodeURIComponent(profileId)}` : ''}`);
   const { act, error, notice } = useAction();
   const [entryDate, setEntryDate] = useState(today());
   const [editing, setEditing] = useState<Record<string, string>>({});
+  const [filterDate, setFilterDate] = useState('');
+  const [allNotes, setAllNotes] = useState(true);
+  const [focusId, setFocusId] = useState('');
+  useEffect(() => {
+    if (focusId) { document.querySelector<HTMLInputElement>(`[data-note-id="${focusId}"]`)?.focus(); setFocusId(''); }
+  }, [data, focusId]);
   const save = async (id: string) => {
     if (editing[id] !== undefined)
       await act(
@@ -1473,6 +1506,9 @@ function Notes() {
   };
   return (
     <Panel title="Special Note">
+      <div className="flex gap-2"><Button secondary={scope !== 'Office'} onClick={() => { setScope('Office'); setAllNotes(true); }}>Office</Button><Button secondary={scope !== 'Profile'} onClick={() => { setScope('Profile'); setAllNotes(true); }}>Profile</Button></div>
+      {scope === 'Profile' && <label><span className="label">Profile</span><select className="field" value={profileId} onChange={e => setProfileId(e.target.value)}><option value="">Select profile</option>{profiles?.map(p => <option key={p._id} value={p._id}>{p.name}</option>)}</select></label>}
+      {(scope === 'Office' || profileId) && <>
       <div className="flex flex-wrap items-end gap-2">
         <Field
           label="Date"
@@ -1481,15 +1517,14 @@ function Notes() {
           onChange={setEntryDate}
         />
         <Button
-          onClick={() =>
-            act(api("/special-notes", "POST", { date: entryDate, text: "" }))
-          }
+          onClick={async () => { const created = await act(api<Row>('/special-notes', 'POST', { date: entryDate, text: '', ...(scope === 'Profile' ? { profileId } : {}) })); if (created) setFocusId(created._id); }}
         >
           + New Note
         </Button>
       </div>
+      <div className="flex flex-wrap items-end gap-2"><Field label="Filter Date" value={filterDate} onChange={v => { setFilterDate(v); setAllNotes(false); }} type="date" /><Button secondary onClick={() => { setFilterDate(today()); setAllNotes(false); }}>Today</Button><Button secondary onClick={() => { setFilterDate(''); setAllNotes(true); }}>All Notes</Button></div>
       <Feedback error={error} notice={notice} />
-      {data?.map((n, i) => (
+      {data?.filter(n => allNotes || !filterDate || n.date === filterDate).map((n, i) => (
         <div key={n._id} className="border-b py-3">
           <p className="mb-2 text-xs text-slate-500">
             {n.date} · {new Date(n.createdAt).toLocaleTimeString("en-IN")}
@@ -1498,6 +1533,7 @@ function Notes() {
             <input
               className="field"
               aria-label={`Note ${i + 1}`}
+              data-note-id={n._id}
               value={editing[n._id] ?? n.text}
               onChange={(e) =>
                 setEditing((v) => ({ ...v, [n._id]: e.target.value }))
@@ -1507,9 +1543,8 @@ function Notes() {
                 if (e.key === "Enter") {
                   e.preventDefault();
                   await save(n._id);
-                  await act(
-                    api("/special-notes", "POST", { date: n.date, text: "" }),
-                  );
+                  const created = await act(api<Row>('/special-notes', 'POST', { date: n.date, text: '', ...(scope === 'Profile' ? { profileId } : {}) }));
+                  if (created) setFocusId(created._id);
                 }
               }}
             />
@@ -1528,6 +1563,7 @@ function Notes() {
           </div>
         </div>
       ))}
+      </>}
     </Panel>
   );
 }
@@ -1536,6 +1572,12 @@ export default function App() {
   const [role, setRole] = useState("");
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const [selectedGroup, setSelectedGroup] = useState('Overview');
+  useEffect(() => {
+    const group = navGroups.find(g => g.tabs.some(tab => location.pathname === path(tab)));
+    if (group) setSelectedGroup(group.name);
+  }, [location.pathname]);
   useEffect(() => {
     api<{ token: string; user: { role: string } }>("/auth/refresh", "POST")
       .then((r) => {
@@ -1563,67 +1605,35 @@ export default function App() {
     );
   return (
     <>
-      <div className="shell sticky top-0 z-20 border-b bg-white/95 backdrop-blur">
-        <div className="mx-auto max-w-7xl px-4 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-            <Link to="/overview" className="flex items-center gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal-700 font-bold text-white">
-                CMC
-              </span>
-              <span
-                style={{ fontFamily: "Georgia,serif" }}
-                className="font-bold text-teal-900"
-              >
-                CMC MADAVOOR{" "}
-                <small className="block font-sans text-xs font-normal text-slate-500">
-                  Accounts And Receipt Management
-                </small>
-              </span>
-            </Link>
-            <span className="text-xs text-slate-500">
-              {clock.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} ·{" "}
-              {role}{" "}
-              <button
-                className="ml-2 text-teal-700 underline"
-                onClick={async () => {
-                  await api("/auth/logout", "POST");
-                  setToken("");
-                  setRole("");
-                }}
-              >
-                Sign out
-              </button>
-            </span>
-          </div>
-          <nav
-            aria-label="Main navigation"
-            className="flex gap-1 overflow-x-auto pb-2"
-          >
-            {nav.map((label) => (
-              <NavLink
-                key={label}
-                to={path(label)}
-                className={({ isActive }) =>
-                  `tab ${isActive ? "bg-teal-700 text-white" : "text-slate-600 hover:bg-slate-100"}`
-                }
-              >
-                {label}
-              </NavLink>
-            ))}
-          </nav>
+      <div className="shell v248-header sticky top-0 z-20">
+        <div className="v248-header-inner mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-4 px-5 py-3">
+          <Link to="/overview"><strong className="v248-brand block font-serif text-2xl">CM Memorial Centre Madavoor</strong><span className="block text-sm font-semibold text-slate-600">Accounts And Receipt Management</span></Link>
+          <div className="v248-clock text-right"><strong className="block">{clock.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}</strong><span className="block text-xs">{clock.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}</span><span className="text-xs">{role} · <Link to="/change-password" className="underline">Change Password</Link> · <button className="underline" onClick={async () => { await api('/auth/logout','POST'); setToken(''); setRole(''); }}>Sign out</button></span></div>
         </div>
+        <nav aria-label="Main navigation" className="v248-nav"><div className="mx-auto flex max-w-[1320px] flex-wrap justify-center gap-2 px-3 py-2">
+          {navGroups.map(group => <button type="button" key={group.name} aria-pressed={selectedGroup === group.name} className="v248-tab" style={{ '--tab-bg': group.bg, '--tab-color': group.color } as CSSProperties} onClick={() => { setSelectedGroup(group.name); if (!group.tabs.some(tab => location.pathname === path(tab))) navigate(path(group.tabs[0])); }}>{group.name}</button>)}
+        </div></nav>
+        {navGroups.find(group => group.name === selectedGroup)?.tabs.length !== 1 && <nav aria-label="Section navigation" className="v248-subnav mx-auto flex max-w-[1320px] flex-wrap justify-center gap-2 px-3 py-2">{navGroups.find(group => group.name === selectedGroup)?.tabs.map(label => <NavLink key={label} to={path(label)} className={({ isActive }) => `v248-subtab ${isActive ? 'active' : ''}`}>{label}</NavLink>)}</nav>}
       </div>
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-7">
+      <main className="mx-auto max-w-[1320px] space-y-5 px-4 py-5">
         <Routes>
           <Route path="/" element={<Navigate to="/overview" />} />
           <Route path="/overview" element={<Overview />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/people" element={<People />} />
           <Route path="/book" element={<Stock entity="books" />} />
           <Route path="/box" element={<Stock entity="boxes" />} />
           <Route path="/bill" element={<BillScreen />} />
-          <Route path="/payments" element={<Ledger kind="payments" />} />
-          <Route path="/voucher" element={<Ledger kind="vouchers" />} />
+          <Route path="/payments" element={<PaymentsV212 />} />
+          <Route path="/voucher" element={<VoucherV212 />} />
+          <Route path="/digital-receipts" element={<DigitalReceipts />} />
+          <Route path="/day-book" element={<DayBookV212 />} />
+          <Route path="/cash-book" element={<CashBookV212 />} />
+          <Route path="/handover" element={<HandoverV212 />} />
+          <Route path="/category" element={<CategoryV212 />} />
+          <Route path="/status" element={<StatusV212 />} />
           <Route path="/reports" element={<Reports />} />
+          <Route path="/resources" element={<Resources />} />
           <Route path="/search" element={<Search />} />
           <Route path="/special-note" element={<Notes />} />
         </Routes>
