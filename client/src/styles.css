@@ -104,4 +104,8 @@ table { font-variant-numeric: tabular-nums; }
     .print-only {
         display: block !important;
     }
+    .v212-print-report .overflow-x-auto { overflow: visible !important; }
+    .v212-print-report table { min-width: 0 !important; width: 100%; font-size: 8px; table-layout: auto; }
+    .v212-print-report th, .v212-print-report td { padding: 2px; overflow-wrap: anywhere; }
+    .v212-print-report tr { break-inside: avoid; }
 }

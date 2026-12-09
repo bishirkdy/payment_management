@@ -15,17 +15,27 @@ describe('V212 finances in isolated MongoDB database', () => {
     uri.pathname = `/v212_${randomUUID().slice(0, 12)}`;
     await mongoose.connect(uri.toString(), { serverSelectionTimeoutMS: 5000 });
     try {
-      const user = await User.create({ email: `finance-${randomUUID()}@example.invalid`, role: 'Admin', passwordHash: await bcrypt.hash('finance-test-password', 12) });
+       const user = await User.create({ email: `finance-${randomUUID()}@example.invalid`, role: 'Admin', passwordHash: await bcrypt.hash('finance-test-password', 12) });
+       const cashier = await User.create({ email: `cashier-${randomUUID()}@example.invalid`, role: 'Accountant', cashier: true, passwordHash: await bcrypt.hash('cashier-test-password', 12) });
       const profile = await Profile.create({ code: 'TEST-1', name: 'Synthetic Profile', mobile: '0000000000' });
       const login = await request(app).post('/api/v1/auth/login').send({ email: user.email, password: 'finance-test-password' });
-      const token = login.body.data.token;
+       const token = login.body.data.token;
+       const cashierLogin = await request(app).post('/api/v1/auth/login').send({ email: cashier.email, password: 'cashier-test-password' });
+       const cashierToken = cashierLogin.body.data.token;
       const post = (path: string, data: object) => request(app).post(`/api/v1/${path}`).set('Authorization', `Bearer ${token}`).set('Idempotency-Key', randomUUID()).send(data);
       const date = '2026-12-06';
       expect((await post('payments', { date, category: 'Profile', profileId: String(profile._id), party: profile.name, direction: 'Receive', cashPaise: 100000, voucherPaise: 0 })).status).toBe(200);
       const ledger = await request(app).get(`/api/v1/profiles/${profile._id}/partner-ledger`).set('Authorization', `Bearer ${token}`);
       expect(ledger.body.data).toMatchObject([{ type: 'Given', amountPaise: 100000 }]);
       expect((await post('vouchers', { date, type: 'Conversion', party: 'Exchange', amountPaise: 30000 })).status).toBe(200);
-      expect((await post('handovers', { date, by: 'Office', to: 'Treasurer', cashPaise: 25000, voucherPaise: 10000 })).status).toBe(200);
+       const handover = await post('handovers', { date, by: 'Office', to: cashier.email, toUserId: String(cashier._id), cashPaise: 25000, voucherPaise: 10000 });
+       expect(handover.status).toBe(200);
+       expect(handover.body.data.status).toBe('Pending');
+       expect((await request(app).get('/api/v1/overview').set('Authorization', `Bearer ${token}`)).body.data).toMatchObject({ cashPaise: 70000, voucherPaise: 30000 });
+       expect((await post(`handovers/${handover.body.data._id}/done`, {})).status).toBe(403);
+       const done = await request(app).post(`/api/v1/handovers/${handover.body.data._id}/done`).set('Authorization', `Bearer ${cashierToken}`).set('Idempotency-Key', randomUUID()).send({});
+       expect(done.status).toBe(200);
+       expect((await request(app).post(`/api/v1/handovers/${handover.body.data._id}/done`).set('Authorization', `Bearer ${cashierToken}`).set('Idempotency-Key', randomUUID()).send({})).status).toBe(409);
       const overview = await request(app).get('/api/v1/overview').set('Authorization', `Bearer ${token}`);
       expect(overview.body.data).toMatchObject({ cashPaise: 45000, voucherPaise: 20000, handOverPaise: 65000 });
       expect((await post('payments', { date, category: 'Profile', profileId: String(profile._id), party: profile.name, direction: 'Pay', cashPaise: 45001, voucherPaise: 0 })).status).toBe(409);
@@ -57,5 +67,5 @@ describe('V212 finances in isolated MongoDB database', () => {
       const officeNotes = await request(app).get('/api/v1/special-notes').set('Authorization', `Bearer ${token}`);
       expect(officeNotes.body.data).toEqual([]);
     } finally { await mongoose.connection.dropDatabase(); await mongoose.disconnect(); }
-  }, 30000);
+   }, 60000);
 });

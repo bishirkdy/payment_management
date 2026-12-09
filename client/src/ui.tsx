@@ -9,7 +9,7 @@ import {
   useNavigate,
   useLocation,
 } from "react-router-dom";
-import { api, setToken, today, rupees, paise, type Row } from "./api";
+import { api, apiBlob, apiUpload, setToken, today, rupees, paise, type Row } from "./api";
 import { People, PaymentsV212, VoucherV212, DayBookV212, CashBookV212, HandoverV212, CategoryV212, StatusV212, PressOrders, ExportCsv, V212Reports } from './v212';
 import { OfficeBoxing } from './v248';
 import { DigitalBooks, DigitalReceipts } from './digital';
@@ -268,9 +268,10 @@ function Login({
     </main>
   );
 }
+type TypeRibbon = { type: string; total: number; available: number; issued: number; transferStock: number };
 function Overview() {
   const { data, isLoading, error } =
-    useData<Record<string, number>>("/overview");
+    useData<Record<string, number> & { bookTypes?: TypeRibbon[]; boxTypes?: TypeRibbon[] }>("/overview");
   const [reveal, setReveal] = useState(false);
   const [expanded, setExpanded] = useState('');
   if (isLoading) return <p>Loading overview…</p>;
@@ -289,6 +290,16 @@ function Overview() {
         {cards.slice(2).map(([title,value,to]) => <div key={to} className="v248-stat"><Link to={`/${to}`} className="block" title={`Open ${title}`}><span>{title}</span><strong>{value}</strong></Link><button type="button" aria-label={`Show ${title} details`} onClick={() => setExpanded(expanded === title ? '' : title)}>+</button></div>)}
       </div>
       {expanded && <div className="mx-auto w-fit rounded border border-slate-300 bg-white px-4 py-2 text-sm text-[#173650]">{expanded}: {cards.find(c => c[0] === expanded)?.[3]}</div>}
+      {expanded && (expanded === 'Books' || expanded === 'Box') && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {((expanded === 'Books' ? data?.bookTypes : data?.boxTypes) || []).map(item => (
+            <div key={item.type} className="v248-stat" title={`${item.type}: total ${item.total}, available ${item.available}, issued ${item.issued}${expanded === 'Box' ? `, transfer stock ${item.transferStock}` : ''}`}>
+              <span>{item.type}</span><strong>{expanded === 'Books' ? item.available : item.available}</strong>
+              <small>Issued {item.issued}{expanded === 'Box' && item.transferStock ? ` · Transfer ${item.transferStock}` : ''}</small>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -299,6 +310,8 @@ const blank = {
   place: "",
   localBodyType: "",
   localBodyName: "",
+  ward: "",
+  area: "",
   landmark: "",
   pin: "",
   district: "",
@@ -307,6 +320,7 @@ const blank = {
   fatherName: "",
   fatherMobile: "",
   fatherPlace: "",
+  fatherAddress: { country: 'India', state: '', district: '', localBodyType: '', localBodyName: '', ward: '', pin: '', area: '' },
   education: "",
   joiningDate: "",
   archiveDate: "",
@@ -352,7 +366,11 @@ function Profile() {
     if (key === 'pins' || key === 'areas') return uniq(rows.flatMap((p) => p.work?.[key] || []));
     return uniq(rows.map((p) => p.work?.[key]));
   };
+  const fatherOptions = (key: string, parentKey?: string, parentValue?: string) => uniq(
+    (allProfiles || []).filter(p => !parentKey || !parentValue || String(p.fatherAddress?.[parentKey] || p[parentKey] || '').trim() === parentValue).map(p => p.fatherAddress?.[key] || p[key]),
+  );
   const [selected, setSelected] = useState<Row | null>(null);
+  const { data: reactivations } = useQuery<Row[]>({ queryKey: ['reactivation-history', selected?._id], enabled: !!selected?._id, queryFn: () => api(`/profiles/${selected?._id}/reactivation`) });
   const [form, setForm] = useState<typeof blank>(structuredClone(blank));
   const [panel, setPanel] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -360,7 +378,7 @@ function Profile() {
   useEffect(() => {
     if (linkedId && linkedProfile && linkedProfile._id === linkedId && selected?._id !== linkedId && !dirty) {
       setSelected(linkedProfile);
-      setForm({ ...structuredClone(blank), ...linkedProfile, work: { ...blank.work, ...linkedProfile.work }, salary: { ...blank.salary, ...linkedProfile.salary } });
+       setForm({ ...structuredClone(blank), ...linkedProfile, work: { ...blank.work, ...linkedProfile.work }, fatherAddress: { ...blank.fatherAddress, ...linkedProfile.fatherAddress }, salary: { ...blank.salary, ...linkedProfile.salary } });
       setStatus(linkedProfile.status);
       setPanel('Personal Information');
     }
@@ -372,6 +390,7 @@ function Profile() {
       ...structuredClone(blank),
       ...p,
       work: { ...blank.work, ...p.work },
+      fatherAddress: { ...blank.fatherAddress, ...p.fatherAddress },
       salary: { ...blank.salary, ...p.salary },
     });
     setStatus(p.status);
@@ -394,6 +413,8 @@ function Profile() {
   };
   const work = (key: keyof typeof blank.work, value: any) =>
     set("work", { ...form.work, [key]: value });
+  const father = (key: keyof typeof blank.fatherAddress, value: string) =>
+    set("fatherAddress", { ...form.fatherAddress, [key]: value });
   const save = async () => {
     const payload = {
       ...form,
@@ -498,7 +519,9 @@ function Profile() {
               <Suggest label="District" value={form.district} onChange={(v) => set("district", v)} options={personalOptions("district", "state", form.state)} />
               <Suggest label="Local body type" value={form.localBodyType} onChange={(v) => set("localBodyType", v)} options={personalOptions("localBodyType", "district", form.district)} />
               <Suggest label="Local body name" value={form.localBodyName} onChange={(v) => set("localBodyName", v)} options={personalOptions("localBodyName", "localBodyType", form.localBodyType)} />
-              <Suggest label="PIN code" value={form.pin} onChange={(v) => set("pin", v)} options={personalOptions("pin", "localBodyName", form.localBodyName)} />
+              <Suggest label="Ward / division" value={form.ward} onChange={(v) => set("ward", v)} options={personalOptions("ward", "localBodyName", form.localBodyName)} />
+              <Suggest label="PIN code" value={form.pin} onChange={(v) => set("pin", v)} options={personalOptions("pin", "ward", form.ward)} />
+              <Suggest label="Area" value={form.area} onChange={(v) => set("area", v)} options={personalOptions("area", "ward", form.ward)} />
             </div>
           )}
           {panel === sections[1] && (
@@ -516,21 +539,7 @@ function Profile() {
                 options={departmentOptions}
               />
               {(["pins", "areas"] as const).map((k) => (
-                <Field
-                  key={k}
-                  label={`${k === "pins" ? "PIN codes" : "Areas"} (comma-separated)`}
-                  value={form.work[k].join(", ")}
-                  onChange={(v) =>
-                    work(k, [
-                      ...new Set(
-                        v
-                          .split(",")
-                          .map((t) => t.trim())
-                          .filter(Boolean),
-                      ),
-                    ])
-                  }
-                />
+                <label key={k}><span className="label">{k === 'pins' ? 'PIN codes' : 'Areas'} (comma-separated)</span><input className="field" list={`work-${k}-suggestions`} value={form.work[k].join(', ')} onChange={e => work(k, [...new Set(e.target.value.split(',').map(t => t.trim()).filter(Boolean))])} /><datalist id={`work-${k}-suggestions`}>{workOptions(k,'ward',form.work.ward).map(value => <option key={value} value={value} />)}</datalist></label>
               ))}
             </div>
           )}
@@ -595,7 +604,11 @@ function Profile() {
             </>
           )}
           {panel === sections[7] && (
-            <div className="flex gap-3 items-end">
+            <div className="space-y-3">
+              {selected?.reactivatedFromId && <p>Reactivated from <Link className="text-teal-800 underline" to={`/profile?id=${selected.reactivatedFromId}`}>original archived profile</Link>.</p>}
+              {selected?.reactivatedToId && <p>Original profile preserved. <Link className="text-teal-800 underline" to={`/profile?id=${selected.reactivatedToId}`}>Open linked active profile</Link>.</p>}
+              {(reactivations || []).map(r => <p key={r._id} className="text-sm">{r.date} · {r.fromProfileId?.name} → {r.toProfileId?.name} · {r.bookIds?.length || 0} books · {r.boxIds?.length || 0} boxes · {r.customerIds?.length || 0} customers · transferred ledger balance {rupees(r.balancePaise)}</p>)}
+              <div className="flex gap-3 items-end">
               <Select
                 label="Status"
                 value={status}
@@ -604,19 +617,21 @@ function Profile() {
               />
               <Button
                 onClick={async () => {
-                  if (selected)
-                    await act(
-                      api(`/profiles/${selected._id}/status`, "PATCH", {
-                        status,
-                      }),
-                    );
+                  if (selected) {
+                    const reactivating = selected.status === 'Archive' && status === 'Active';
+                    const result = await act<Row>(reactivating
+                      ? api(`/profiles/${selected._id}/reactivate`, 'POST', { date: today() })
+                      : api(`/profiles/${selected._id}/status`, "PATCH", { status }));
+                    if (result) { setSelected(result); setStatus(result.status); if (reactivating) navigate(`/profile?id=${result._id}`); }
+                  }
                 }}
               >
                 Apply Status
               </Button>
+              </div>
             </div>
           )}
-          {panel === sections[8] && <div className="gridform">{fields(['fatherName','fatherMobile','fatherPlace','education'])}</div>}
+           {panel === sections[8] && <div className="gridform">{fields(['fatherName','fatherMobile','fatherPlace','education'])}{(['country','state','district','localBodyType','localBodyName','ward','pin','area'] as const).map((key, index, keys) => <Suggest key={key} label={`Father's ${key}`} value={form.fatherAddress[key]} onChange={v => father(key,v)} options={fatherOptions(key,index ? keys[index - 1] : undefined,index ? form.fatherAddress[keys[index - 1]] : undefined)} />)}</div>}
         </Panel>
       )}
     </div>
@@ -928,7 +943,7 @@ function Stock({ entity }: { entity: "books" | "boxes" }) {
                   {records
                     ?.filter((r) =>
                       action === "issue"
-                        ? ["Fresh", "Returned"].includes(r.status)
+                        ? ["Fresh", "Returned", "Partial"].includes(r.status)
                         : r.status === "Issued" && r.holderId === profileId,
                     )
                     .map((r) => (
@@ -944,7 +959,7 @@ function Stock({ entity }: { entity: "books" | "boxes" }) {
                             )
                           }
                         />
-                        {r.bookNo} · {r.type} · {r.status}
+                        {r.bookNo} · {r.type} · {r.status}{r.status === 'Partial' ? ` · ${r.remainingLeaves?.length || 0} remaining leaves` : ''}
                       </label>
                     ))}
                 </div>
@@ -1043,6 +1058,9 @@ function Receipt({ bill }: { bill: Row }) {
         Collected: {rupees(bill.collectedPaise)} · Net payable:{" "}
         {rupees(bill.netAmountPaise)}
       </div>
+      {bill.mode === 'Commission' && <p className="mt-2 text-sm">Bank {rupees(bill.bankPaise)} · Advance applied {rupees(bill.advanceAppliedPaise)} · Cash received {rupees(bill.paidCashPaise)} · Current bill shortfall <strong>{rupees(bill.currentDebtPaise ?? bill.settlement?.currentDebtPaise)}</strong> · Allowance cut {rupees(bill.allowanceCutPaise ?? bill.settlement?.allowanceCutPaise)} · Category {bill.categoryCode || bill.settlement?.categoryCode || 'Uncategorized'}</p>}
+      {bill.mode === 'Commission' && <p className="text-sm">Extension {bill.extensionDays || 0} days · {bill.items?.map((item: Row) => `${item.bookNo} ${item.group || 'G1'}: ${item.overdueDays || 0} overdue days`).join(' · ') || 'No book status'}</p>}
+      <p className="text-sm">{bill.items?.filter((item: Row) => item.collectionMode !== 'Skip').map((item: Row) => `${item.bookNo} · ${item.collectionMode} · leaves ${(item.leaves || []).join(', ')}`).join(' | ')}</p>
       <p className="mt-5 text-sm">
         Books:{" "}
         {bill.bookSnapshot?.map((b: Row) => b.bookNo).join(", ") || "None"}
@@ -1059,6 +1077,7 @@ function Receipt({ bill }: { bill: Row }) {
 function BillScreen() {
   const { data: profiles } = useData<Row[]>("/profiles?limit=100");
   const { data: bills } = useData<Row[]>("/bills");
+  const { data: pendingBills } = useData<Row[]>("/bills/pending");
   const { data: books } = useData<Row[]>("/books?limit=100");
   const { act, error, notice } = useAction();
   const [profileId, setProfile] = useState("");
@@ -1067,8 +1086,16 @@ function BillScreen() {
   const [mode, setMode] = useState("Non-Commission");
   const [entryDate, setEntryDate] = useState(today());
   const [bankNote, setBankNote] = useState("");
+  const [bank, setBank] = useState('');
+  const [cash, setCash] = useState('');
+  const [advance, setAdvance] = useState('');
+  const [extensionDays, setExtensionDays] = useState('0');
+  const [bankVerified, setBankVerified] = useState(false);
+  const [bookVerified, setBookVerified] = useState(false);
+  const [pendingId, setPendingId] = useState('');
+  const [letter, setLetter] = useState<File | null>(null);
   const [drafts, setDrafts] = useState<
-    Record<string, { collectionMode: string; amount: string }>
+    Record<string, { collectionMode: string; amount: string; group?: string; selectedLeaves?: string }>
   >({});
   const [preview, setPreview] = useState<Row | null>(null);
   const [printed, setPrinted] = useState<Row | null>(null);
@@ -1080,9 +1107,18 @@ function BillScreen() {
     date: entryDate,
     mode,
     bankNote,
+    bankPaise: paise(bank),
+    cashPaise: mode === 'Commission' ? paise(cash) : undefined,
+    advanceAppliedPaise: paise(advance),
+    extensionDays: Number(extensionDays),
+    bankVerified,
+    bookVerified,
+    ...(pendingId ? { pendingId } : {}),
     items: assigned.map((b) => ({
       bookId: b._id,
       collectionMode: drafts[b._id]?.collectionMode || "Skip",
+      group: drafts[b._id]?.group || 'G1',
+      selectedLeaves: (drafts[b._id]?.selectedLeaves || '').split(/[\s,;]+/).filter(Boolean).map(Number),
       amountPaise: paise(drafts[b._id]?.amount || "0"),
     })),
   };
@@ -1107,12 +1143,13 @@ function BillScreen() {
       if (save) {
         setPrinted(result);
         setDrafts({});
+        setPendingId('');
       }
     }
   };
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2">{['Create Bill','History','Archive','Search'].map(label => <Button key={label} secondary={billPanel !== label} onClick={() => setBillPanel(label)}>{label}</Button>)}</div>
+      <div className="flex flex-wrap gap-2">{['Create Bill','Pending','History','Archive','Search'].map(label => <Button key={label} secondary={billPanel !== label} onClick={() => setBillPanel(label)}>{label}</Button>)}</div>
       {billPanel === 'Create Bill' && <>
       <Panel title="Create bill">
         <div className="flex flex-wrap gap-2"><Button secondary={mode !== 'Commission'} onClick={() => setMode('Commission')}>Field · Field Executive</Button><Button secondary={mode !== 'Non-Commission'} onClick={() => setMode('Non-Commission')}>Non Field · Other Departments</Button></div>
@@ -1142,14 +1179,19 @@ function BillScreen() {
             onChange={setEntryDate}
             type="date"
           />
-          <Field label="Bank / note" value={bankNote} onChange={setBankNote} />
-        </div>
+           <Field label="Bank / note" value={bankNote} onChange={setBankNote} />
+           {mode === 'Commission' && <><Field label="Bank amount ₹" type="number" value={bank} onChange={setBank} /><Field label="Valid advance applied ₹" type="number" value={advance} onChange={setAdvance} /><Field label="Cash received ₹" type="number" value={cash} onChange={setCash} /></>}
+           {mode === 'Commission' && <Field label="Extension days" type="number" value={extensionDays} onChange={setExtensionDays} />}
+         </div>
+         {mode === 'Commission' && <div className="flex flex-wrap gap-4"><label><input type="checkbox" checked={bankVerified} onChange={e => setBankVerified(e.target.checked)} /> Bank records reverified</label><label><input type="checkbox" checked={bookVerified} onChange={e => setBookVerified(e.target.checked)} /> Book records reverified</label></div>}
+         {pendingId && <p className="text-sm text-amber-800">Reopened pending bill · {entryDate}. Reverify bank and books before saving.</p>}
         <List
           rows={assigned}
           columns={[
             ["Book", (b) => b.bookNo],
             ["Type", (b) => b.type],
-            ["Leaves", (b) => `${b.leafStart}–${b.leafEnd}`],
+              ["Leaves", (b) => `${b.leafStart}–${b.leafEnd}${b.remainingLeaves?.length ? ` · ${b.remainingLeaves.length} remaining` : ''}`],
+              ...(mode === 'Commission' ? [["Period", (b: Row) => <select className="field" aria-label={`Period for ${b.bookNo}`} value={drafts[b._id]?.group || 'G1'} onChange={e => setDrafts(s => ({ ...s, [b._id]: { ...s[b._id], collectionMode: s[b._id]?.collectionMode || 'Skip', amount: s[b._id]?.amount || '', group: e.target.value } }))}><option value="G1">G1 · 40 days</option><option value="G2">G2 · 70 days</option></select>]] as [string, (row: Row) => ReactNode][] : []),
             [
               "State",
               (b) => (
@@ -1160,18 +1202,21 @@ function BillScreen() {
                     setDrafts((s) => ({
                       ...s,
                       [b._id]: {
-                        collectionMode: e.target.value,
-                        amount: s[b._id]?.amount || "",
+                         collectionMode: e.target.value,
+                          amount: s[b._id]?.amount || "",
+                          group: s[b._id]?.group || 'G1',
+                          selectedLeaves: s[b._id]?.selectedLeaves || '',
                       },
                     }))
                   }
                 >
-                  {["Skip", "Collected", "Partial"].map((t) => (
+                   {["Skip", "Collected", "Partial", "Lost"].map((t) => (
                     <option key={t}>{t}</option>
                   ))}
                 </select>
               ),
             ],
+            ["Partial leaves", (b) => drafts[b._id]?.collectionMode === 'Partial' ? <input className="field min-w-36" aria-label={`Partial leaves for ${b.bookNo}`} placeholder="101, 102" value={drafts[b._id]?.selectedLeaves || ''} onChange={e => setDrafts(s => ({ ...s, [b._id]: { ...s[b._id], amount: s[b._id]?.amount || '', collectionMode: 'Partial', group: s[b._id]?.group || 'G1', selectedLeaves: e.target.value } }))} /> : '—'],
             [
               "Amount ₹",
               (b) => (
@@ -1186,12 +1231,14 @@ function BillScreen() {
                       ...s,
                       [b._id]: {
                         collectionMode:
-                          Number(e.target.value) > 0
-                            ? s[b._id]?.collectionMode === "Partial"
-                              ? "Partial"
-                              : "Collected"
+                           Number(e.target.value) > 0
+                             ? ['Partial','Lost'].includes(s[b._id]?.collectionMode || '')
+                               ? s[b._id]!.collectionMode
+                               : "Collected"
                             : "Skip",
-                        amount: e.target.value,
+                          amount: e.target.value,
+                          group: s[b._id]?.group || 'G1',
+                          selectedLeaves: s[b._id]?.selectedLeaves || '',
                       },
                     }))
                   }
@@ -1200,17 +1247,18 @@ function BillScreen() {
             ],
           ]}
         />
-        <div className="flex gap-2">
+         <div className="flex gap-2">
+           <Button secondary onClick={async () => { const saved = await act<Row>(api('/bills/pending', 'POST', body), 'Saved as Pending'); if (saved) { setPendingId(''); setBillPanel('Pending'); } }} disabled={!profileId || !assigned.length}>Save Pending</Button>
           <Button
             secondary
             onClick={() => action(false)}
-            disabled={!profileId || !assigned.length}
+             disabled={!profileId || !assigned.length}
           >
             Preview
           </Button>
           <Button
             onClick={() => action(true)}
-            disabled={!profileId || !assigned.length}
+             disabled={!profileId || !assigned.length || (mode === 'Commission' && (!bankVerified || !bookVerified || cash === ''))}
           >
             Save bill
           </Button>
@@ -1222,16 +1270,30 @@ function BillScreen() {
           <Receipt bill={preview} />
         </div>
       )}
-      </>}
-      {billPanel === 'Search' && <Field label="Search profile name or bill number" value={billSearch} onChange={setBillSearch} />}
-      {billPanel !== 'Create Bill' && <Panel title={billPanel === 'Archive' ? 'Archived bills' : 'Saved bills'}>
+       </>}
+       {billPanel === 'Pending' && <Panel title="Pending Bills"><List rows={pendingBills} columns={[
+         ['Profile', r => r.profileId?.name || 'Unknown'],
+         ['Saved date', r => r.date],
+         ['Mode', r => r.payload?.mode],
+         ['Action', r => <div className="flex flex-wrap gap-2"><Button onClick={async () => {
+           const result = await act<Row>(api(`/bills/pending/${r._id}/reopen`, 'POST', {}), 'Pending bill reopened with today’s billing date');
+           if (!result) return;
+           const v = result.draft.payload;
+           setProfile(v.profileId); setMode(v.mode); setEntryDate(v.date); setBankNote(v.bankNote || ''); setBank(String((v.bankPaise || 0) / 100)); setCash(String((v.cashPaise || 0) / 100)); setAdvance(String((v.advanceAppliedPaise || 0) / 100)); setExtensionDays(String(v.extensionDays || 0));
+            setDrafts(Object.fromEntries((v.items || []).map((item: Row) => [String(item.bookId), { collectionMode: item.collectionMode, amount: String(item.amountPaise / 100), group: item.group || 'G1', selectedLeaves: (item.selectedLeaves || []).join(', ') }])));
+           setBankVerified(false); setBookVerified(false); setPendingId(r._id); setPreview({ ...result.preview, personNameSnapshot: r.profileId?.name, date: v.date, mode: v.mode }); setBillPanel('Create Bill');
+         }}>Reopen & recalculate</Button><Button secondary onClick={() => { if (confirm('Cancel this pending bill?')) void act(api(`/bills/pending/${r._id}`, 'DELETE'), 'Pending bill cancelled'); }}>Cancel</Button></div>],
+       ]} /></Panel>}
+       {billPanel === 'Search' && <Field label="Search profile name or bill number" value={billSearch} onChange={setBillSearch} />}
+       {!['Create Bill','Pending'].includes(billPanel) && <Panel title={billPanel === 'Archive' ? 'Archived bills' : 'Saved bills'}>
         <List
           rows={bills?.filter(r => billPanel === 'Archive' ? !!r.archivedAt : billPanel === 'Search' ? `${r.billNo} ${r.personNameSnapshot}`.toLowerCase().includes(billSearch.toLowerCase()) : !r.archivedAt)}
           columns={[
             ["Bill #", (r) => r.billNo],
             ["Date", (r) => r.date],
             ["Profile", (r) => r.personNameSnapshot],
-            ["Net", (r) => rupees(r.netAmountPaise)],
+             ["Net", (r) => rupees(r.netAmountPaise)],
+             ["Current debt", (r) => rupees(r.currentDebtPaise)],
             [
               "Action",
               (r) => (
@@ -1243,9 +1305,10 @@ function BillScreen() {
         <Feedback error={error} notice={notice} />
       </Panel>
       }
-      {printed && (
-        <div className="card no-print">
-          <Receipt bill={printed} />
+       {printed && (
+         <div className="card no-print">
+           <Receipt bill={printed} />
+           {printed.mode === 'Commission' && printed._id && <div className="mt-4 rounded border border-slate-300 p-3"><h3 className="font-semibold">📎 Debt Permission Letter</h3><p>Current bill debt {rupees(printed.currentDebtPaise)} · {printed.debtPermissionConfirmedAt ? 'Done' : printed.debtPermissionFileId ? 'Attached — confirm with Done' : 'No letter attached'}</p><input aria-label="Attach debt permission letter" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" onChange={e => setLetter(e.target.files?.[0] || null)} /><div className="flex flex-wrap gap-2 pt-2"><Button secondary disabled={!letter} onClick={async () => { if (!letter) return; const data = new FormData(); data.append('file', letter); const updated = await act<Row>(apiUpload(`/bills/${printed._id}/debt-permission/file`, data) as Promise<Row>, 'Letter attached'); if (updated) { setPrinted(updated); setLetter(null); } }}>Attach</Button>{printed.debtPermissionFileId && <><Button secondary onClick={async () => { try { const blob = await apiBlob(`/bills/${printed._id}/debt-permission/file`); const url = URL.createObjectURL(blob); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000); } catch (e) { alert((e as Error).message); } }}>Preview</Button>{!printed.debtPermissionConfirmedAt && <Button onClick={async () => { const updated = await act<Row>(api(`/bills/${printed._id}/debt-permission/done`, 'POST', {}), 'Permission confirmed'); if (updated) setPrinted(updated); }}>Done</Button>}</>}</div></div>}
           <div className="flex gap-2">
             <Button onClick={() => window.print()}>Print document</Button>
             <Button

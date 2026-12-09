@@ -13,7 +13,8 @@
     "lint": "npm run typecheck",
     "seed": "npm run seed -w server",
     "db:init": "npm run db:init -w server",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "package:v252": "node scripts/package.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

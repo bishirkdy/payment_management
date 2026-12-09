@@ -2,6 +2,7 @@ import mongoose, { Schema } from "mongoose";
 
 const opts = { timestamps: true, optimisticConcurrency: true } as const;
 const money = { type: Number, min: 0, default: 0 };
+const addressSchema = new Schema({ country: String, state: String, district: String, localBodyType: String, localBodyName: String, ward: String, pin: String, area: String }, { _id: false });
 const profileSchema = new Schema(
   {
     code: { type: String, unique: true, required: true },
@@ -11,6 +12,8 @@ const profileSchema = new Schema(
     place: String,
     localBodyType: String,
     localBodyName: String,
+    ward: String,
+    area: String,
     landmark: String,
     pin: String,
     district: String,
@@ -19,11 +22,14 @@ const profileSchema = new Schema(
     fatherName: String,
     fatherMobile: String,
     fatherPlace: String,
+    fatherAddress: addressSchema,
     education: String,
     joiningDate: String,
     archiveDate: String,
     endingDate: String,
     reactivatedFrom: Boolean,
+    reactivatedFromId: { type: Schema.Types.ObjectId, ref: 'Profile' },
+    reactivatedToId: { type: Schema.Types.ObjectId, ref: 'Profile' },
     digitalBookLimit: Number,
     work: {
       country: String,
@@ -64,6 +70,7 @@ export const User = mongoose.model(
       passwordHash: String,
       role: { type: String, enum: ["Admin", "Accountant", "Viewer"] },
       active: { type: Boolean, default: true },
+      cashier: { type: Boolean, default: false },
       refreshHash: String,
       authVersion: { type: Number, default: 0 },
       profileId: { type: Schema.Types.ObjectId, ref: 'Profile' },
@@ -98,11 +105,14 @@ const bookSchema = new Schema(
     leafEnd: Number,
     status: {
       type: String,
-      enum: ["Fresh", "Issued", "Returned"],
+      enum: ["Fresh", "Issued", "Returned", "Partial", "Collected", "Lost"],
       default: "Fresh",
     },
     holderId: { type: Schema.Types.ObjectId, ref: "Profile", default: null },
     lastDate: String,
+    collectedLeaves: [Number],
+    remainingLeaves: [Number],
+    lostLeaves: [Number],
   },
   opts,
 );
@@ -121,6 +131,7 @@ export const BookMovement = mongoose.model(
       date: String,
       actorId: Schema.Types.ObjectId,
       batchId: String,
+      billId: Schema.Types.ObjectId,
     },
     opts,
   ),
@@ -136,10 +147,12 @@ const boxSchema = new Schema(
     },
     holderId: { type: Schema.Types.ObjectId, ref: "Profile", default: null },
     officeNumber: String,
+    transferPending: { type: Boolean, default: false },
+    transferFromProfileId: Schema.Types.ObjectId,
     numberHistory: [{ number: String, officeId: Schema.Types.ObjectId, date: String }],
     customerId: { type: Schema.Types.ObjectId, ref: "OfficeCustomer", default: null },
     collectionProfileId: { type: Schema.Types.ObjectId, ref: 'Profile', default: null },
-    condition: { type: String, enum: ['Fresh', 'Used', 'Damaged'], default: 'Fresh' },
+    condition: { type: String, enum: ['Fresh', 'Medium', 'Used', 'Damaged'], default: 'Fresh' },
   },
   opts,
 );
@@ -170,10 +183,25 @@ export const Bill = mongoose.model(
       date: String,
       mode: String,
       bankNote: String,
+      extensionDays: Number,
+      categoryFacts: Schema.Types.Mixed,
       items: [Schema.Types.Mixed],
       categoryRows: [Schema.Types.Mixed],
       collectedPaise: Number,
       netAmountPaise: Number,
+      bankPaise: Number,
+      paidCashPaise: Number,
+      advanceAppliedPaise: Number,
+      currentDebtPaise: Number,
+      allowanceCutPaise: Number,
+      categoryCode: String,
+      bankVerifiedAt: Date,
+      bookVerifiedAt: Date,
+      debtPermissionFileId: Schema.Types.ObjectId,
+      debtPermissionFileName: String,
+      debtPermissionAttachedAt: Date,
+      debtPermissionConfirmedAt: Date,
+      debtPermissionConfirmedBy: Schema.Types.ObjectId,
       bookSnapshot: [Schema.Types.Mixed],
       boxSnapshot: Schema.Types.Mixed,
       voidedAt: Date,
@@ -186,6 +214,12 @@ export const Bill = mongoose.model(
     opts,
   ),
 );
+export const PendingBill = mongoose.model('PendingBill', new Schema({
+  profileId: { type: Schema.Types.ObjectId, ref: 'Profile', required: true },
+  date: { type: String, required: true },
+  payload: Schema.Types.Mixed,
+  actorId: Schema.Types.ObjectId,
+}, opts));
 export const Payment = mongoose.model(
   "Payment",
   new Schema(
@@ -201,6 +235,7 @@ export const Payment = mongoose.model(
       voucherPaise: { type: Number, min: 0, default: 0 },
       description: String,
       note: String,
+      sourceBillId: { type: Schema.Types.ObjectId, ref: 'Bill' },
       amountPaise: money,
       reversedAt: Date,
       reverseReason: String,
@@ -208,6 +243,7 @@ export const Payment = mongoose.model(
     opts,
   ),
 );
+Payment.schema.index({ sourceBillId: 1 }, { unique: true, partialFilterExpression: { sourceBillId: { $type: 'objectId' } } });
 export const Voucher = mongoose.model(
   "Voucher",
   new Schema(
@@ -229,6 +265,7 @@ export const PartnerLedger = mongoose.model(
     {
       profileId: Schema.Types.ObjectId,
       paymentId: Schema.Types.ObjectId,
+      billId: { type: Schema.Types.ObjectId, ref: 'Bill' },
       date: String,
       type: { type: String, enum: ["Given", "Recovered"] },
       amountPaise: money,
@@ -318,6 +355,20 @@ export const Handover = mongoose.model('Handover', new Schema({
   bankTwoPaise: { type: Number, min: 0, default: 0 },
   balanceCashPaise: Number,
   balanceVoucherPaise: Number,
+  status: { type: String, enum: ['Pending', 'Done'], default: 'Done' },
+  toUserId: { type: Schema.Types.ObjectId, ref: 'User' },
+  doneAt: Date,
+  doneBy: Schema.Types.ObjectId,
+  actorId: Schema.Types.ObjectId,
+}, opts));
+export const Reactivation = mongoose.model('Reactivation', new Schema({
+  fromProfileId: { type: Schema.Types.ObjectId, ref: 'Profile', required: true, unique: true },
+  toProfileId: { type: Schema.Types.ObjectId, ref: 'Profile', required: true },
+  date: { type: String, required: true },
+  bookIds: [Schema.Types.ObjectId],
+  boxIds: [Schema.Types.ObjectId],
+  customerIds: [Schema.Types.ObjectId],
+  balancePaise: Number,
   actorId: Schema.Types.ObjectId,
 }, opts));
 export const PressOrder = mongoose.model('PressOrder', new Schema({
@@ -342,6 +393,7 @@ export const BoxType = mongoose.model('BoxType', new Schema({
 export const OfficeSequence = mongoose.model('OfficeSequence', new Schema({
   profileId: { type: Schema.Types.ObjectId, ref: 'Profile', required: true, unique: true },
   prefix: { type: String, required: true, unique: true },
+  separator: { type: String, enum: ['', '-'], default: '-' },
   next: { type: Number, required: true, min: 1 },
 }, opts));
 export const OfficeCustomer = mongoose.model('OfficeCustomer', new Schema({
@@ -350,6 +402,7 @@ export const OfficeCustomer = mongoose.model('OfficeCustomer', new Schema({
   name: { type: String, required: true, trim: true },
   mobile: { type: String, default: '' },
   address: { type: String, default: '' },
+  addressDetails: addressSchema,
   transferredFromId: Schema.Types.ObjectId,
   status: { type: String, enum: ['Active','Empty'], default: 'Active' },
 }, opts));
@@ -363,6 +416,7 @@ export const OfficeCollection = mongoose.model('OfficeCollection', new Schema({
   amountPaise: { type: Number, required: true, min: 1 },
   date: { type: String, required: true },
   actorId: Schema.Types.ObjectId,
+  transferEventId: Schema.Types.ObjectId,
 }, opts));
 export const OfficeBoxEvent = mongoose.model('OfficeBoxEvent', new Schema({
   boxId: { type: Schema.Types.ObjectId, ref: 'Box', required: true },
@@ -371,8 +425,11 @@ export const OfficeBoxEvent = mongoose.model('OfficeBoxEvent', new Schema({
   toProfileId: Schema.Types.ObjectId,
   officeNumberBefore: String,
   officeNumberAfter: String,
-  action: { type: String, enum: ['OfficeIssue','CustomerIssue','CustomerReturn','CrossOfficeReturn','FieldExchange'], required: true },
+  action: { type: String, enum: ['OfficeIssue','CustomerIssue','CustomerReturn','CrossOfficeReturn','FieldExchange','TransferReturn','TransferNumber','TransferReplacement','FieldToOfficeExchange','OfficeToFieldReplacement','ReactivationTransfer'], required: true },
   condition: String,
+  amountPaise: Number,
+  replacementBoxId: Schema.Types.ObjectId,
+  customerTransferred: Boolean,
   date: String,
   actorId: Schema.Types.ObjectId,
 }, opts));
@@ -391,7 +448,7 @@ export const DigitalBook = mongoose.model('DigitalBook', digitalBookSchema);
 export const DigitalBookMovement = mongoose.model('DigitalBookMovement', new Schema({
   bookId: { type: Schema.Types.ObjectId, ref: 'DigitalBook', required: true },
   profileId: { type: Schema.Types.ObjectId, ref: 'Profile', required: true },
-  action: { type: String, enum: ['Issue', 'Return'], required: true },
+  action: { type: String, enum: ['Issue', 'Return', 'ReactivationTransfer'], required: true },
   date: { type: String, required: true },
   actorId: Schema.Types.ObjectId,
 }, opts));
@@ -417,9 +474,18 @@ export const DigitalHandover = mongoose.model('DigitalHandover', new Schema({
   cashPaise: { type: Number, min: 0, default: 0 },
   bankPaise: { type: Number, min: 0, default: 0 },
   status: { type: String, enum: ['Pending', 'Done'], default: 'Done' },
+  toUserId: { type: Schema.Types.ObjectId, ref: 'User' },
   doneAt: Date,
   doneBy: Schema.Types.ObjectId,
   postedAt: Date,
+  actorId: Schema.Types.ObjectId,
+}, opts));
+export const DigitalBalanceTransfer = mongoose.model('DigitalBalanceTransfer', new Schema({
+  fromProfileId: { type: Schema.Types.ObjectId, ref: 'Profile', required: true, unique: true },
+  toProfileId: { type: Schema.Types.ObjectId, ref: 'Profile', required: true },
+  date: { type: String, required: true },
+  cashPaise: { type: Number, required: true, min: 0 },
+  bankPaise: { type: Number, required: true, min: 0 },
   actorId: Schema.Types.ObjectId,
 }, opts));
 
